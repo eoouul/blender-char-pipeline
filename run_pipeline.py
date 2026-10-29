@@ -5,7 +5,7 @@
   python3 run_pipeline.py characters/<name>/character.json --from ai  # resume at a stage
   python3 run_pipeline.py characters/<name>/character.json --only bake,pose
 
-Stages: toon -> style -> build -> polish -> views -> ai -> bake -> pose
+Stages: toon -> style -> build -> polish -> views -> ai -> bake -> pose -> export
 Requires Blender (Windows) and, for the ai stage, a running ComfyUI at 127.0.0.1:8188.
 """
 import argparse, json, os, subprocess, sys, time
@@ -13,7 +13,7 @@ import argparse, json, os, subprocess, sys, time
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BLENDER = '/mnt/c/Program Files (x86)/Steam/steamapps/common/Blender/blender.exe'
 COMFY_PY = '/mnt/c/Users/aaewo/AI/ComfyUI/.venv/Scripts/python.exe'
-STAGES = ['toon', 'style', 'build', 'polish', 'views', 'ai', 'bake', 'pose']
+STAGES = ['toon', 'style', 'build', 'polish', 'views', 'ai', 'bake', 'pose', 'export']
 
 
 def win(path):
@@ -81,6 +81,8 @@ def main():
                     W('game', 'character_textured.blend'), ','.join(cfg['project']), env=env)
         elif st == 'pose':
             blender('pose_render.py', W('game', 'character_textured.blend'), W('renders'), win(ref), 'final', env=env)
+        elif st == 'export':
+            blender('export_game.py', W('game', 'character_textured.blend'), W('export'), env=env)
     print('done ->', work)
 
 

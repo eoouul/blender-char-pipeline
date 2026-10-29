@@ -50,5 +50,13 @@
     "ip_weight": 0.55
   },
 
-  "project": ["Coat", "Sleeve.L", "Sleeve.R", "Hood", "Hair001", "Body"]
+  "project": ["Coat", "Sleeve.L", "Sleeve.R", "Hood", "Hair001", "Body"],
+
+  "export": {
+    "subsurf": "auto",
+    "max_tris": 80000,
+    "join": false,
+    "max_texture": 2048,
+    "fbx": ["unity", "unreal"]
+  }
 }
