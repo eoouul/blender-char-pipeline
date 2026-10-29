@@ -8,8 +8,8 @@ input/output folders on disk.
 """
 import argparse, json, os, shutil, time, urllib.request
 
-COMFY = r'C:\Users\aaewo\AI\ComfyUI'
-URL = 'http://127.0.0.1:8188'
+COMFY = os.environ.get('COMFY_DIR', r'C:\Users\aaewo\AI\ComfyUI')   # ComfyUI install (has input/ and output/)
+URL = os.environ.get('COMFY_URL', 'http://127.0.0.1:8188')
 
 NEG = ('lowres, worst quality, low quality, bad anatomy, bad hands, missing fingers, extra digits, cropped, '
        'jpeg artifacts, signature, watermark, username, text, blurry, multiple girls, 2girls, nsfw, '

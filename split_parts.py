@@ -7,7 +7,7 @@ import bpy, bmesh, math, os, re, sys
 import numpy as np
 from mathutils import Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bkit import shoot, char_config
+from bkit import shoot, char_config, render_engine
 
 a = sys.argv[sys.argv.index("--") + 1:]
 SRC, DST, RDIR = a[0], a[1], a[2]
@@ -126,6 +126,7 @@ for name, ob in parts.items():
     ob['material_count'] = len(used)
 
 bpy.ops.wm.save_as_mainfile(filepath=DST)
+render_engine(scene)   # per-part check renders only; the saved file keeps EEVEE
 summary = sorted((ob['part_category'], n, len(ob.data.vertices)) for n, ob in parts.items())
 for cat, n, nv in summary:
     print(f'[parts] {cat:9s} {n:22s} {nv:6d} verts')

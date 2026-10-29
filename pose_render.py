@@ -4,7 +4,7 @@ import bpy, math, os, sys
 import numpy as np
 from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bkit import shoot, save_sheet, get_px, make_obj, add_cloth, add_outline, sweep, ellipsoid, merge
+from bkit import shoot, save_sheet, get_px, make_obj, add_cloth, add_outline, sweep, ellipsoid, merge, render_engine
 
 a = sys.argv[sys.argv.index("--") + 1:]
 BLEND, OUT, REF = a[0], a[1], a[2]
@@ -12,6 +12,7 @@ TAG = a[3] if len(a) > 3 else 'final'
 os.makedirs(OUT, exist_ok=True)
 bpy.ops.wm.open_mainfile(filepath=BLEND)
 scene = bpy.context.scene
+render_engine(scene)   # renders only; nothing is saved
 arm = next(o for o in scene.objects if o.type == 'ARMATURE')
 
 
