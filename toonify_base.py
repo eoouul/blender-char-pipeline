@@ -10,7 +10,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
 OPT = dict(a.split('=', 1) for a in argv[2:] if '=' in a)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bkit import char_config
+from bkit import char_config, set_render_engine
 CFG = char_config().get('toon', {})
 HIDE = set(filter(None, OPT.get('hide', '').split(',')))
 os.makedirs(os.path.join(OUT, 'renders'), exist_ok=True)
@@ -324,7 +324,7 @@ bg = world.node_tree.nodes.get('Background') or world.node_tree.nodes.new('Shade
 bg.inputs[0].default_value = (0.06, 0.06, 0.07, 1)
 cam_d = bpy.data.cameras.new('Cam'); cam_d.type = 'ORTHO'
 cam = bpy.data.objects.new('Cam', cam_d); scene.collection.objects.link(cam); scene.camera = cam
-scene.render.engine = 'BLENDER_EEVEE'
+set_render_engine(scene)
 scene.eevee.taa_render_samples = 32
 scene.view_settings.view_transform = 'Standard'
 scene.render.film_transparent = True

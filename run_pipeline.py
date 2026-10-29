@@ -5,18 +5,21 @@
   python3 run_pipeline.py characters/<name>/character.json --from ai  # resume at a stage
   python3 run_pipeline.py characters/<name>/character.json --only bake,pose
 
-Stages: toon -> style -> build -> polish -> views -> ai -> bake -> pose
-Requires Blender (Windows) and, for the ai stage, a running ComfyUI at 127.0.0.1:8188.
+Stages: toon -> style -> hair -> build -> polish -> views -> ai -> bake -> pose
+Requires Blender (Windows by default; PIPE_BLENDER=/path/to/blender for a native Linux build) and, for the
+ai stage, a running ComfyUI at 127.0.0.1:8188. PIPE_RENDER_ENGINE (e.g. BLENDER_WORKBENCH) overrides EEVEE.
 """
 import argparse, json, os, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-BLENDER = '/mnt/c/Program Files (x86)/Steam/steamapps/common/Blender/blender.exe'
+BLENDER = os.environ.get('PIPE_BLENDER', '/mnt/c/Program Files (x86)/Steam/steamapps/common/Blender/blender.exe')
 COMFY_PY = '/mnt/c/Users/aaewo/AI/ComfyUI/.venv/Scripts/python.exe'
-STAGES = ['toon', 'style', 'build', 'polish', 'views', 'ai', 'bake', 'pose']
+STAGES = ['toon', 'style', 'hair', 'build', 'polish', 'views', 'ai', 'bake', 'pose']
 
 
 def win(path):
+    if not BLENDER.lower().endswith('.exe'):   # native (Linux) Blender: plain paths
+        return os.path.abspath(path)
     return subprocess.check_output(['wslpath', '-w', os.path.abspath(path)], text=True).strip()
 
 
@@ -57,8 +60,14 @@ def main():
             blender('toonify_base.py', win(base), W(), env=env)
         elif st == 'style':
             blender('style_ref.py', W('base_toon.blend'), W(), win(ref), env=env)
+        elif st == 'hair':
+            if 'hair' in cfg:
+                blender('hair_gen.py', W('character_ref.blend'), W(), env=env)
+            else:
+                print('    (no hair block in config: skipped)')
         elif st == 'build':
-            blender('build_game.py', W('character_ref.blend'), W('game'), win(ref), env=env)
+            src = 'character_hair.blend' if 'hair' in cfg else 'character_ref.blend'
+            blender('build_game.py', W(src), W('game'), win(ref), env=env)
         elif st == 'polish':
             blender('polish.py', W('game', 'character_game.blend'), W('game'), env=env)
         elif st == 'views':

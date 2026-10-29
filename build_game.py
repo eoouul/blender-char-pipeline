@@ -435,20 +435,42 @@ rr, tt = polar(cw)
 np.maximum.at(rmax, (np.clip(np.digitize(cw[:, 2], zb_edges) - 1, 0, 39), (tt / (2 * np.pi) * NA).astype(int) % NA), rr)
 for _ in range(2):
     rmax = np.maximum(rmax, np.maximum(np.roll(rmax, 1, 1), np.roll(rmax, -1, 1)))
-hw = world_verts(hair, bpy.context.evaluated_depsgraph_get())
-hr, ht = polar(hw)
-inside = (hw[:, 2] > zb_edges[0]) & (hw[:, 2] < zb_edges[-1])
-hz = np.clip(np.digitize(hw[:, 2], zb_edges) - 1, 0, 39)
-need = rmax[hz, (ht / (2 * np.pi) * NA).astype(int) % NA] + 0.012
-has = need > 0.02
-back = (ht > np.radians(130)) & (ht < np.radians(230))
-push = inside & has & back & (hr < need)
-tuck = inside & has & ~back & (hr > need - 0.03)
-scale = np.where(push, need / np.maximum(hr, 1e-4), np.where(tuck, (need - 0.04) / np.maximum(hr, 1e-4), 1.0))
-new = hw.copy(); new[:, 0] = CX + (hw[:, 0] - CX) * scale; new[:, 1] = CY + (hw[:, 1] - CY) * scale
-inv = np.array(hair.matrix_world.inverted())[:3, :3]
-set_co(hair, mesh_co(hair) + (new - hw) @ inv.T)
-log(f'hair: {int(push.sum())} pushed over coat, {int(tuck.sum())} tucked')
+# VRoid hair plus any hair_gen.py clumps (HairGen) get the same coat push/tuck
+for h_ob in [hair] + [o for o in scene.objects if o.get('hair_gen') and o.type == 'MESH']:
+    hw = world_verts(h_ob, bpy.context.evaluated_depsgraph_get())
+    hr, ht = polar(hw)
+    inside = (hw[:, 2] > zb_edges[0]) & (hw[:, 2] < zb_edges[-1])
+    hz = np.clip(np.digitize(hw[:, 2], zb_edges) - 1, 0, 39)
+    need = rmax[hz, (ht / (2 * np.pi) * NA).astype(int) % NA] + 0.012
+    has = need > 0.02
+    back = (ht > np.radians(130)) & (ht < np.radians(230))
+    gen = bool(h_ob.get('hair_gen'))
+    # generated clumps fall over the coat all round (as in the reference); VRoid hair keeps back-push/front-tuck
+    push = inside & has & (hr < need) & (True if gen else back)
+    tuck = inside & has & ~back & (hr > need - 0.03) & (not gen)
+    scale = np.where(push, need / np.maximum(hr, 1e-4), np.where(tuck, (need - 0.04) / np.maximum(hr, 1e-4), 1.0))
+    new = hw.copy(); new[:, 0] = CX + (hw[:, 0] - CX) * scale; new[:, 1] = CY + (hw[:, 1] - CY) * scale
+    if gen and h_ob.get('hair_ring'):
+        # move whole cross-sections (max push of the ring), smoothed along each clump: no crushed lenses
+        M_r = int(h_ob['hair_ring'])
+        rings = [int(n) for n in h_ob['hair_clump_rings']]
+        nv = sum(rings) * M_r
+        d = (new - hw)[:nv].reshape(-1, M_r, 3)
+        mag = np.linalg.norm(d, axis=2)
+        dr = d[np.arange(len(d)), mag.argmax(1)]
+        o = 0
+        for n in rings:
+            seg = dr[o:o + n]
+            for _ in range(4):   # spread pushes to neighbouring rings (keep the larger one): no kinks
+                avg = 0.5 * (seg[:-2] + seg[2:])
+                bigger = np.linalg.norm(avg, axis=1) > np.linalg.norm(seg[1:-1], axis=1)
+                seg[1:-1] = np.where(bigger[:, None], avg, seg[1:-1])
+            dr[o:o + n] = seg
+            o += n
+        new[:nv] = hw[:nv] + np.repeat(dr, M_r, 0)
+    inv = np.array(h_ob.matrix_world.inverted())[:3, :3]
+    set_co(h_ob, mesh_co(h_ob) + (new - hw) @ inv.T)
+    log(f'{h_ob.name}: {int(push.sum())} pushed over coat, {int(tuck.sum())} tucked')
 
 # ------------------------------------------------------------ 11. skin garments, parent accessories
 for ob in (coat, hood, trim_ob, gem_ob, button) + tuple(s[0] for s in sleeves):

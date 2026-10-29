@@ -32,6 +32,19 @@
     }
   },
 
+  "hair": {
+    "mode": "replace",
+    "seed": 7,
+    "palette": {"base": "#dfe3f0", "root": "#a4abc6", "tip": "#eef0f8", "shade": "#9ea6c4",
+                "alt": "#d2d3ec", "line_dark": "#7d84a3", "line_light": "#fbfcff", "highlight": "#ffffff"},
+    "bangs": {"count": 17, "spread_az": 52, "width": 0.12, "tip": 0.5, "tip_jitter": 0.008, "side_drop": 0.04,
+              "taper": 0.12, "tip_width": 0.45},
+    "sidelocks": {"count": 2, "tip": -1.4, "tip_width": 0.35, "taper": 0.15, "width": 0.14},
+    "back": {"count": 26, "layers": 2, "tip": -2.3, "tip_jitter": 0.015, "taper": 0.06, "tip_width": 0.55,
+             "wave": 0.01},
+    "ahoge": {"count": 1, "length": 0.3}
+  },
+
   "ai": {
     "prompt": "masterpiece, best quality, very aesthetic, absurdres, 1girl, solo, full body, standing, white background, simple background, long hair, white hair, very long hair, straight hair, black shirt, high collar, black pleated skirt, long skirt, black belt, white coat, open coat, off shoulder, hood down, purple lining, gold trim, wide sleeves, sleeves past wrists, black socks, loafers, anime coloring, clean lineart",
     "view_prompts": {
@@ -50,5 +63,5 @@
     "ip_weight": 0.55
   },
 
-  "project": ["Coat", "Sleeve.L", "Sleeve.R", "Hood", "Hair001", "Body"]
+  "project": ["Coat", "Sleeve.L", "Sleeve.R", "Hood", "Body"]
 }

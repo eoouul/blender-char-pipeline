@@ -19,8 +19,8 @@ head_top = float((_c.reshape(-1, 3) @ np.array(_h.matrix_world)[:3, :3].T + np.a
 
 # ---------------------------------------------------------------- hair: fine strand streaks + angel ring
 for m in bpy.data.materials:
-    if 'HAIR' not in m.name or not m.node_tree:
-        continue
+    if 'HAIR' not in m.name or not m.node_tree or m.get('hair_gen'):
+        continue   # hair_gen materials already carry painted strands + angel ring
     nt = m.node_tree
     emi = next((n for n in nt.nodes if n.type == 'EMISSION'), None)
     if emi is None or not emi.inputs['Color'].is_linked:

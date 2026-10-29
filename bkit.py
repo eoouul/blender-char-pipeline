@@ -290,10 +290,26 @@ def get_px(path):
     return p.reshape(h, w, 4)
 
 
+def set_render_engine(scene, default='BLENDER_EEVEE'):
+    """Render engine from the PIPE_RENDER_ENGINE env var (e.g. BLENDER_WORKBENCH on GPU-less machines)."""
+    import os
+    eng = os.environ.get('PIPE_RENDER_ENGINE') or default
+    scene.render.engine = eng
+    if eng == 'BLENDER_WORKBENCH':
+        sh = scene.display.shading
+        sh.light, sh.color_type = 'FLAT', 'TEXTURE'
+        sh.show_object_outline = False
+        sh.show_backface_culling = True     # inverted-hull outline shells rely on culling
+    return eng
+
+
 def shoot(path, tgt, az, el, scale, w, h, bg=0.92):
     """Ortho render from azimuth/elevation (deg) around tgt; returns RGB composited on bg."""
+    import os
     from mathutils import Vector
     scene = bpy.context.scene
+    if os.environ.get('PIPE_RENDER_ENGINE'):
+        set_render_engine(scene)
     cam = scene.camera
     cam.data.type = 'ORTHO'
     scene.render.resolution_x, scene.render.resolution_y = w, h
