@@ -279,6 +279,7 @@ o_em.inputs['Color'].default_value = (0.045, 0.035, 0.05, 1)
 OL.node_tree.links.new(o_em.outputs[0], o_out.inputs['Surface'])
 OL.use_backface_culling = True
 OL.use_backface_culling_shadow = True
+OL.use_fake_user = True   # only its per-material copies are assigned; build/polish/pose still need the base 'Outline'
 NONE = bpy.data.materials.new('NoOutline')
 NONE.node_tree.nodes.clear()
 n_out = NONE.node_tree.nodes.new('ShaderNodeOutputMaterial')
