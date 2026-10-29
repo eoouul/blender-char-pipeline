@@ -73,7 +73,8 @@ def resimulate_garments(frames=40):
     proxy.hide_render = True
     proxy.modifiers.new('Collision', 'COLLISION'); proxy.collision.thickness_outer = 0.006; proxy.collision.cloth_friction = 8
     sims = []
-    for ob in [o for o in scene.objects if o.type == 'MESH' and 'grid' in o.keys()]:
+    only = [n for n in os.environ.get('POSE_RESIM_ONLY', '').split(',') if n]
+    for ob in [o for o in scene.objects if o.type == 'MESH' and 'grid' in o.keys() and (not only or o.name in only)]:
         rows, cols = ob['grid']
         P = deformed_world(ob)
         dup = ob.copy(); dup.data = ob.data.copy(); dup.name = ob.name + '_posed'
@@ -105,9 +106,11 @@ def rebuild_details(sims):
     """Trims, cuff gems and the coat button were skinned to the pre-drape shape: rebuild them on the draped cloth."""
     gold = bpy.data.materials.get('Gold'); gem = bpy.data.materials.get('Gem'); btn = bpy.data.materials.get('Button')
     outline = bpy.data.materials['Outline']
-    for n in ('GoldTrim', 'CuffGems', 'CoatButton'):
-        if n in scene.objects:
-            scene.objects[n].hide_render = True
+    redraped = {d.name[:-len('_posed')] for d in sims}
+    if redraped >= {'Coat', 'Sleeve.L', 'Sleeve.R', 'Hood'}:
+        for n in ('GoldTrim', 'CuffGems', 'CoatButton'):
+            if n in scene.objects:
+                scene.objects[n].hide_render = True
     parts, gems = [], []
     for dup in sims:
         rows, cols = dup['grid']

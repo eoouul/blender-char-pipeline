@@ -457,10 +457,11 @@ log(f'hair: {int(push.sum())} pushed over coat, {int(tuck.sum())} tucked')
 for ob in (coat, hood, trim_ob, gem_ob, button) + tuple(s[0] for s in sleeves):
     me_w = np.array(ob.matrix_world)
     pts = mesh_co(ob) @ me_w[:3, :3].T + me_w[:3, 3]
-    mask = None
     if ob.name.startswith('Sleeve') or ob is gem_ob:
-        mask = arm_w >= 0.2
-    skin_to(ob, arm, kd_weights(body, bco, pts, k=6, groups_filter=mask))
+        mask = arm_w >= 0.2            # sleeves follow the arms only
+    else:
+        mask = (arm_w < 0.05) & ~is_hair  # coat body / hood / trims follow the torso, never get dragged by the arms
+    skin_to(ob, arm, kd_weights(body, bco, pts, k=12, groups_filter=mask))
 for ob in (collar, ctrim, cbtn):
     parent_to_bone(ob, arm, 'J_Bip_C_Neck')
 for ob in (bframe, bgem, bshine, bcord):
