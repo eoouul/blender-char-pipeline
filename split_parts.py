@@ -41,9 +41,62 @@ OBJECT_PARTS = [
 CATEGORY = {'Body': 'Body', 'Face': 'Face', 'Hair': 'Hair', 'Hair_Back': 'Hair', 'Top': 'Outfit', 'Bottom': 'Outfit',
             'Shoes': 'Outfit', 'Acc_Base': 'Accessory'}
 OBJECT_PARTS.sort(key=lambda r: -len(r[0]))      # most specific prefix wins (CoatButton before Coat)
+# Bases that already ship separate meshes (BOOTH / VRChat avatars): object-name regex -> part name, checked after
+# parts.object_parts and the generated-garment prefixes above. '{name}' in a part name is the object's own name.
+GENERIC_PARTS = [
+    (r'(?i)^(body|skin|nude)(\d*|[_.\s-].*)$|[_.\s-]body$', 'Body'),
+    (r'(?i)^(face|head)([_.\s-].*)?$', 'Face'),
+    (r'(?i)hair|bangs?$|ponytail|twintail|髪', 'Hair_{name}'),
+    (r'(?i)shoe|boot|sandal|loafer|sneaker|heel', 'Shoes_{name}'),
+    (r'(?i)sock|stocking|tights|legwear|kneehigh', 'Legwear_{name}'),
+    (r'(?i)skirt|pants|shorts|trouser|bottom', 'Bottom_{name}'),
+    (r'(?i)top|shirt|blouse|jacket|hoodie|parka|sweater|cardigan|vest|dress|onepiece|coat|outer|uniform|wear|cloth', 'Top_{name}'),
+    (r'(?i)glove|sleeve|cuff', 'Top_{name}'),
+    (r'(?i)acc|ribbon|bow|ring|earring|necklace|choker|glasses|hat|cap|bag|belt|horn|halo|wing|tail|ears?$|ear[_.\s-]|hairpin|pin|chain|collar', 'Acc_{name}'),
+    (r'(?i)eye|tooth|teeth|tongue|mouth|brow|lash', 'Face_{name}'),
+]
 CFG = char_config().get('parts', {})
 SPLIT_OBJECTS = set(CFG.get('split_objects', ['Body']))   # meshes that bundle several items by material
 MATERIAL_PARTS = [tuple(x) for x in CFG.get('material_parts', [])] + MATERIAL_PARTS
+OBJECT_RULES = [tuple(x) for x in CFG.get('object_parts', [])]
+PREFIX_CATEGORY = [('Body', 'Body'), ('Face', 'Face'), ('Hair', 'Hair'), ('Acc', 'Accessory'), ('Top', 'Outfit'),
+                   ('Bottom', 'Outfit'), ('Shoes', 'Outfit'), ('Outer', 'Outfit'), ('Legwear', 'Outfit')]
+
+
+def category_of(part):
+    if part in CATEGORY:
+        return CATEGORY[part]
+    return next((c for p, c in PREFIX_CATEGORY if part.startswith(p)), 'Misc')
+
+
+def clean(name):
+    return re.sub(r'[^A-Za-z0-9_]+', '_', name).strip('_') or 'Mesh'
+
+
+def fill(part, name):
+    """'Hair_{name}' -> Hair_<name>, without repeating the prefix (hair_tail -> Hair_tail, not Hair_hair_tail)."""
+    if '{name}' not in part:
+        return part
+    pre = part.split('{name}')[0].rstrip('_')
+    n = clean(name)
+    return pre + n[len(pre):] if pre and n.lower().startswith(pre.lower()) else part.replace('{name}', n)
+
+
+def part_for_object(name, base=False):
+    """(part, category) for an unsplit mesh: parts.object_parts, generated-garment prefixes (base meshes: only the
+    VRoid Hair / Face ones), generic name rules."""
+    for rule in OBJECT_RULES:
+        if re.search(rule[0], name):
+            part = fill(rule[1], name)
+            return part, (rule[2] if len(rule) > 2 else category_of(part))
+    for prefix, pname, cat in OBJECT_PARTS:
+        if name.startswith(prefix) and (not base or prefix in ('Hair', 'Face')):
+            return pname, cat
+    for pat, part in GENERIC_PARTS:
+        if re.search(pat, name):
+            part = fill(part, name)
+            return part, category_of(part)
+    return None, None
 
 
 def part_for_material(name):
@@ -96,11 +149,10 @@ for ob in [o for o in scene.objects if o.type == 'MESH' and not o.hide_render]:
             bpy.data.objects.remove(piece)
             continue
         if part is None:
-            for prefix, pname, cat in OBJECT_PARTS:
-                if piece.name.startswith(prefix):
-                    part = pname
-                    CATEGORY.setdefault(pname, cat)
-                    break
+            pname, cat = part_for_object(piece.name, base=bool(piece.get('base_mesh')))
+            if pname:
+                part = pname
+                CATEGORY.setdefault(pname, cat)
         if part is None:
             part = 'Misc_' + piece.name
             CATEGORY.setdefault(part, 'Misc')
@@ -111,7 +163,7 @@ for ob in [o for o in scene.objects if o.type == 'MESH' and not o.hide_render]:
         piece.name = name
         piece.data.name = name
         piece['part'] = name
-        piece['part_category'] = CATEGORY.get(part, 'Misc')
+        piece['part_category'] = CATEGORY.get(part) or category_of(part)
         parts[name] = piece
 
 # group into collections by category (an object may only live in its category collection)

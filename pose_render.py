@@ -4,7 +4,8 @@ import bpy, math, os, sys
 import numpy as np
 from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bkit import shoot, save_sheet, get_px, make_obj, add_cloth, add_outline, sweep, ellipsoid, merge, render_engine
+from bkit import shoot, save_sheet, get_px, make_obj, add_cloth, add_outline, sweep, ellipsoid, merge, render_engine, rig
+import base_import
 
 a = sys.argv[sys.argv.index("--") + 1:]
 BLEND, OUT, REF = a[0], a[1], a[2]
@@ -14,15 +15,16 @@ bpy.ops.wm.open_mainfile(filepath=BLEND)
 scene = bpy.context.scene
 render_engine(scene)   # renders only; nothing is saved
 arm = next(o for o in scene.objects if o.type == 'ARMATURE')
+RIG = rig(arm)
 
 
 def bh(n):
-    return np.array(arm.matrix_world @ arm.pose.bones[n].head)
+    return np.array(arm.matrix_world @ arm.pose.bones[RIG.resolve(n)].head)
 
 
 def rot_world(name, axis, deg):
     bpy.context.view_layer.update()
-    pb = arm.pose.bones[name]; Mw = arm.matrix_world; h = Mw @ pb.head
+    pb = arm.pose.bones[RIG.resolve(name)]; Mw = arm.matrix_world; h = Mw @ pb.head
     R = Matrix.Translation(h) @ Matrix.Rotation(math.radians(deg), 4, axis) @ Matrix.Translation(-h)
     pb.matrix = Mw.inverted() @ R @ Mw @ pb.matrix
     bpy.context.view_layer.update()
@@ -30,8 +32,8 @@ def rot_world(name, axis, deg):
 
 def aim(name, child, direction):
     bpy.context.view_layer.update()
-    pb = arm.pose.bones[name]; Mw = arm.matrix_world
-    h, t = Mw @ pb.head, Mw @ arm.pose.bones[child].head
+    pb = arm.pose.bones[RIG.resolve(name)]; Mw = arm.matrix_world
+    h, t = Mw @ pb.head, Mw @ arm.pose.bones[RIG.resolve(child)].head
     q = (t - h).normalized().rotation_difference(Vector(direction).normalized())
     pb.matrix = Mw.inverted() @ (Matrix.Translation(h) @ q.to_matrix().to_4x4() @ Matrix.Translation(-h)) @ Mw @ pb.matrix
     bpy.context.view_layer.update()
@@ -42,14 +44,16 @@ top = max((o.matrix_world @ Vector(c)).z for o in obs for c in o.bound_box)
 rest = [shoot(os.path.join(OUT, f'{TAG}_rest_{az}.png'), (0, 0, top / 2), az, 3, top * 1.06, 400, 640) for az in (0, -35, 90, 180)]
 save_sheet([np.hstack(rest)], os.path.join(OUT, f'{TAG}_rest_turnaround.png'))
 
-arm.pose.bones['J_Bip_C_Head'].scale = (1.07, 1.07, 1.07)
-rot_world('J_Bip_C_Spine', 'Z', -5)
+arm.pose.bones[RIG.bone('head')].scale = (1.07, 1.07, 1.07)
+rot_world('spine', 'Z', -5)
 for side, sx in (('L', 1), ('R', -1)):
-    aim(f'J_Bip_{side}_UpperArm', f'J_Bip_{side}_LowerArm', (sx * 0.20, 0.32, -0.93))
-    aim(f'J_Bip_{side}_LowerArm', f'J_Bip_{side}_Hand', (-sx * 0.42, 0.62, -0.66))
-    aim(f'J_Bip_{side}_Hand', f'J_Bip_{side}_Middle1', (-sx * 0.55, 0.45, -0.70))
-for name, axis, deg in (('J_Bip_C_Neck', 'Y', 4), ('J_Bip_C_Head', 'Y', 6), ('J_Bip_C_Head', 'Z', -8), ('J_Bip_C_Head', 'X', -3)):
-    rot_world(name, axis, deg)
+    aim(f'upper_arm.{side}', f'lower_arm.{side}', (sx * 0.20, 0.32, -0.93))
+    aim(f'lower_arm.{side}', f'hand.{side}', (-sx * 0.42, 0.62, -0.66))
+    if RIG.opt(f'middle.{side}'):
+        aim(f'hand.{side}', f'middle.{side}', (-sx * 0.55, 0.45, -0.70))
+for name, axis, deg in (('neck', 'Y', 4), ('head', 'Y', 6), ('head', 'Z', -8), ('head', 'X', -3)):
+    if RIG.opt(name):
+        rot_world(name, axis, deg)
 
 
 def deformed_world(ob):
@@ -68,11 +72,14 @@ def deformed_world(ob):
 
 def resimulate_garments(frames=40):
     """Linear-blend skinning crumples loose cloth in big poses: re-drape every gridded garment in the pose."""
-    body = scene.objects['Body']
+    # collide with the body part(s): the parts stage's 'Body' category, else the toon stage's body mesh
+    bodies = [o for o in scene.objects if o.type == 'MESH' and o.get('part_category') == 'Body' and not o.hide_render] \
+        or base_import.role_objects(scene, 'body')
     coll = bpy.data.collections.new('PoseCollide'); scene.collection.children.link(coll)
-    proxy = make_obj('PoseProxy', deformed_world(body), [tuple(p.vertices) for p in body.data.polygons], [], subsurf=0, coll=coll)
-    proxy.hide_render = True
-    proxy.modifiers.new('Collision', 'COLLISION'); proxy.collision.thickness_outer = 0.006; proxy.collision.cloth_friction = 8
+    for body in bodies:
+        proxy = make_obj('PoseProxy', deformed_world(body), [tuple(p.vertices) for p in body.data.polygons], [], subsurf=0, coll=coll)
+        proxy.hide_render = True
+        proxy.modifiers.new('Collision', 'COLLISION'); proxy.collision.thickness_outer = 0.006; proxy.collision.cloth_friction = 8
     sims = []
     only = [n for n in os.environ.get('POSE_RESIM_ONLY', '').split(',') if n]
     for ob in [o for o in scene.objects if o.type == 'MESH' and 'grid' in o.keys() and (not only or o.name in only)]:
@@ -174,7 +181,7 @@ if os.environ.get('POSE_RESIM', '1') == '1':
     resimulate_garments()
 ref = bpy.data.images.load(REF); RW, RH = ref.size
 p = np.empty(RW * RH * 4, np.float32); ref.pixels.foreach_get(p); refpx = p.reshape(RH, RW, 4)[..., :3]
-head = bh('J_Bip_C_Head')
+head = bh('head')
 match = shoot(os.path.join(OUT, f'{TAG}_pose_match.png'), (head[0], head[1], head[2] - 0.30), -20, 4, 0.98, RW, RH, bg=1.0)
 save_sheet([np.hstack([refpx, match])], os.path.join(OUT, f'{TAG}_pose_compare.png'))
 print('[pose] done')

@@ -32,6 +32,6 @@ def build(ctx, p):
     for o in (bframe, bgem):
         add_outline(o, ctx.outline, 0.001)
     for o in out:
-        ctx.bone(o, 'J_Bip_C_UpperChest')
+        ctx.bone(o, 'upper_chest')
     return out
 

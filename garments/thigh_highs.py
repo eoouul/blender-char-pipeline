@@ -3,7 +3,6 @@
 # params: top (band height between knee 0 and hip 1), offset (m off the skin), band (m), colors {sock, band}
 import numpy as np
 from bkit import make_obj, add_outline
-from garments import LEG_RE
 
 LAYER = 2
 
@@ -13,9 +12,9 @@ def build(ctx, p):
     b = ctx.bco
     z_top = ctx.z_knee + (ctx.hips[2] - ctx.z_knee) * p.get('top', 0.35)
     shoes = ctx.mat_mask('Shoes')
-    z_low = (b[shoes, 2].max() if shoes.any() else ctx.bh('J_Bip_L_Foot')[2] + 0.04) - 0.02
-    skin = ctx.mat_mask('SKIN') | ctx.mat_mask('Body')
-    leg = ctx.weights(LEG_RE) > 0.5 * np.maximum(ctx.weight_matrix().sum(1), 1e-6)   # VRoid weights are not normalized
+    z_low = (b[shoes, 2].max() if shoes.any() else ctx.bh('foot.L')[2] + 0.04) - 0.02
+    skin = ctx.mat_mask(ctx.skin_re)
+    leg = ctx.weights_of(ctx.leg_bones) > 0.5 * np.maximum(ctx.weight_matrix().sum(1), 1e-6)   # VRoid weights are not normalized
     sel = skin & leg & (b[:, 2] < z_top) & (b[:, 2] > z_low)
     faces = [tuple(q.vertices) for q in ctx.body.data.polygons if sel[list(q.vertices)].all()]
     if not faces:

@@ -15,11 +15,11 @@ def build(ctx, p):
     neck = ctx.neck
     if 'collar_front' in ctx.anchors:
         a = np.array(ctx.anchors['collar_front'], float) + np.array([0, -0.006, -0.004])
-        bone = 'J_Bip_C_Neck'
+        bone = 'neck'
     else:
         z = neck[2] - 0.045
         a = np.array([neck[0], ctx.front_y(neck[0], z) - 0.008, z])
-        bone = 'J_Bip_C_UpperChest'
+        bone = 'upper_chest'
 
     def clear(q, gap=0.005):
         """Push a point in front of the chest."""

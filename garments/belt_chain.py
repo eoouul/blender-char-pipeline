@@ -50,5 +50,5 @@ def build(ctx, p):
     for o in (belt, buckle):
         add_outline(o, ctx.outline, 0.0012)
     for o in out:
-        ctx.bone(o, 'J_Bip_C_Spine')
+        ctx.bone(o, 'spine')
     return out

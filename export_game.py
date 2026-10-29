@@ -16,7 +16,7 @@ import numpy as np
 from mathutils import Matrix
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bkit import char_config
+from bkit import char_config, rig as rig_of
 
 T0 = time.time()
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -79,6 +79,7 @@ vl = bpy.context.view_layer
 arm = next((o for o in scene.objects if o.type == 'ARMATURE'), None)
 if arm is None:
     raise SystemExit('export: no armature in ' + BLEND)
+RIG = rig_of(arm)   # bone roles (cached by the toon stage) for the rigid-part fallback and humanoid.json
 meshes = [o for o in scene.objects if o.type == 'MESH' and not o.hide_render]
 skipped = [o.name for o in scene.objects if o.type == 'MESH' and o.hide_render]
 if skipped:
@@ -450,7 +451,7 @@ for ob in meshes:
     ob.matrix_parent_inverse = Matrix.Identity(4)
     ob.matrix_world = Matrix.Identity(4)
     if not any(md.type == 'ARMATURE' for md in ob.modifiers):
-        bone = bone or (arm.data.bones[0].name if arm.data.bones else None)
+        bone = bone or RIG.opt('hips') or (arm.data.bones[0].name if arm.data.bones else None)
         vg = ob.vertex_groups.get(bone) or ob.vertex_groups.new(name=bone)
         vg.add(list(range(len(ob.data.vertices))), 1.0, 'REPLACE')
         md = ob.modifiers.new('Armature', 'ARMATURE')
@@ -1025,6 +1026,23 @@ report = dict(
     warnings=WARN,
     seconds=round(time.time() - T0, 1),
 )
+# Unity HumanBodyBones -> exported bone name (Avatar configuration / VRChat humanoid mapping)
+UNITY_HUMAN = {'hips': 'Hips', 'spine': 'Spine', 'chest': 'Chest', 'upper_chest': 'UpperChest', 'neck': 'Neck',
+               'head': 'Head'}
+for _s, _side in (('L', 'Left'), ('R', 'Right')):
+    for _r, _u in (('eye', 'Eye'), ('shoulder', 'Shoulder'), ('upper_arm', 'UpperArm'), ('lower_arm', 'LowerArm'),
+                   ('hand', 'Hand'), ('upper_leg', 'UpperLeg'), ('lower_leg', 'LowerLeg'), ('foot', 'Foot'), ('toes', 'Toes')):
+        UNITY_HUMAN[f'{_r}.{_s}'] = _side + _u
+    for _f, _u in (('thumb', 'Thumb'), ('index', 'Index'), ('middle', 'Middle'), ('ring', 'Ring'), ('little', 'Little')):
+        UNITY_HUMAN[f'{_f}.{_s}'] = f'{_side}{_u}Proximal'
+        UNITY_HUMAN[f'{_f}_tip.{_s}'] = f'{_side}{_u}Distal'
+humanoid = {UNITY_HUMAN[r]: b for r, b in RIG.items() if r in UNITY_HUMAN and b in arm.data.bones}
+json.dump(dict(unity=humanoid, roles=dict(RIG)), open(os.path.join(OUT, 'humanoid.json'), 'w', encoding='utf-8'),
+          indent=1, ensure_ascii=False)
+report['humanoid'] = dict(file='humanoid.json', mapped=len(humanoid),
+                          missing=[UNITY_HUMAN[r] for r in ('hips', 'spine', 'chest', 'neck', 'head', 'upper_arm.L',
+                                   'upper_arm.R', 'lower_arm.L', 'lower_arm.R', 'hand.L', 'hand.R', 'upper_leg.L',
+                                   'upper_leg.R', 'lower_leg.L', 'lower_leg.R', 'foot.L', 'foot.R') if r not in RIG])
 json.dump(report, open(os.path.join(OUT, 'report.json'), 'w', encoding='utf-8'), indent=1)
 log(f'{total} tris, {len(deform)} deform bones, {len(used_mats)} materials, {len(WARN)} warnings -> {OUT}/report.json')
 if FAILED:

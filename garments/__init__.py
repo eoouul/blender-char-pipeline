@@ -10,8 +10,6 @@ import numpy as np
 import bpy
 from bkit import toon, flat, make_obj, add_outline, merge, world_verts, simulate_cloth, kd_weights, skin_to, parent_to_bone
 
-ARM_RE = r'UpperArm|LowerArm|Hand|Thumb|Index|Middle|Ring|Little'
-LEG_RE = r'UpperLeg|LowerLeg|Foot|Toe'
 PALETTE = {'coat': ['#f7f7fb', '#c6c8dc'], 'lining': ['#5b5fcf', '#3c3a98'], 'lining_dark': ['#3f3f8e', '#2a2866'],
            'trim': ['#d6b97f', '#8a6c46'], 'gem': ['#3f86ff', '#1336b4'], 'black': ['#26262e', '#141419']}
 # the silver_coat outfit, used when a config has no outfit.garments list
@@ -62,8 +60,15 @@ def seams(mat, positions, width=0.005, col=(0.72, 0.74, 0.84)):
 class Ctx:
     """The measured rest-pose body every garment builds against (call after the A-pose bake)."""
 
-    def __init__(self, scene, arm, body, hair, outline, palette=None, log=print):
+    def __init__(self, scene, arm, body, hair, outline, palette=None, log=print, rig=None):
+        import rig_map
+        from bkit import char_config
         self.scene, self.arm, self.body, self.hair, self.outline, self.log = scene, arm, body, hair, outline, log
+        self.rig = rig or rig_map.get(arm, char_config())
+        icfg = char_config().get('import') or {}
+        self.hair_re = re.compile(icfg.get('hair_materials') or r'HAIR|(?i:hair)')
+        # leg skin for shells (thigh_highs): VRoid '_SKIN' / 'Body' material names, or import.skin_materials
+        self.skin_re = re.compile(icfg.get('skin_materials') or 'SKIN|Body')
         self.palette = dict(PALETTE, **(palette or {}))
         self._mats, self._W = {}, None
         self.parts, self.anchors = {}, {}          # garment type -> objects; named attach points (waist, collar_front)
@@ -77,19 +82,23 @@ class Ctx:
             self.vmat[list(p.vertices)] = p.material_index
         self.bco = bco = world_verts(body, bpy.context.evaluated_depsgraph_get())
         groups = {g.index: g.name for g in body.vertex_groups}
+        # bones that move with each arm / leg (upper limb bone and below, no skirt/sleeve physics chains)
+        self.arm_bones = {s: self.rig.limb(s, 'arm') for s in 'LR'}
+        self.leg_bones = self.rig.limb('L', 'leg') | self.rig.limb('R', 'leg')
+        side_of = {n: s for s in 'LR' for n in self.arm_bones[s]}
         self.W_arm = {'L': np.zeros(len(bco)), 'R': np.zeros(len(bco))}
         for v in body.data.vertices:
             for g in v.groups:
-                n = groups[g.group]
-                if re.search(ARM_RE, n):
-                    self.W_arm['L' if '_L_' in n else 'R'][v.index] += g.weight
+                s = side_of.get(groups[g.group])
+                if s:
+                    self.W_arm[s][v.index] += g.weight
         self.arm_w = self.W_arm['L'] + self.W_arm['R']
-        self.is_hair = self.mat_mask('HAIR')
+        self.is_hair = self.mat_mask(self.hair_re)
         self.torso_v = (self.arm_w < 0.3) & ~self.is_hair
-        self.hips, self.neck = self.bh('J_Bip_C_Hips'), self.bh('J_Bip_C_Neck')
-        self.z_sh = self.bh('J_Bip_L_UpperArm')[2]
-        self.z_el = min(self.bh('J_Bip_L_LowerArm')[2], self.bh('J_Bip_R_LowerArm')[2])
-        self.z_knee = self.bh('J_Bip_L_LowerLeg')[2]
+        self.hips, self.neck = self.bh('hips'), self.bh('neck')
+        self.z_sh = self.bh('upper_arm.L')[2]
+        self.z_el = min(self.bh('lower_arm.L')[2], self.bh('lower_arm.R')[2])
+        self.z_knee = self.bh('lower_leg.L')[2]
         self.CX, self.CY = 0.0, self.hips[1]
         self.upper_arm_v = (self.arm_w >= 0.3) & (bco[:, 2] > self.z_el + 0.03)
         # collision proxies: 'body' (torso + upper arms) and 'arm' on layer 0; 'outer' / 'outer_arm' add settled cloth
@@ -106,10 +115,13 @@ class Ctx:
 
     # ---------------------------------------------------------------- body queries
     def bh(self, name):
-        return np.array(self.arm.matrix_world @ self.arm.pose.bones[name].head)
+        """World head of a bone given by role ('upper_arm.L', 'neck', ...) or by bone name."""
+        return np.array(self.arm.matrix_world @ self.arm.pose.bones[self.rig.resolve(name)].head)
 
     def mat_mask(self, key):
-        return np.isin(self.vmat, [i for i, n in enumerate(self.mname) if key in n])
+        """Body vertices whose material name contains key (str) or matches it (compiled regex)."""
+        hit = (lambda n: key.search(n)) if hasattr(key, 'search') else (lambda n: key in n)
+        return np.isin(self.vmat, [i for i, n in enumerate(self.mname) if hit(n)])
 
     def weight_matrix(self):
         """Dense body weights [vertex, group]."""
@@ -123,6 +135,11 @@ class Ctx:
     def weights(self, regex):
         """Summed body weights of the vertex groups matching regex, per body vertex."""
         idx = [g.index for g in self.body.vertex_groups if re.search(regex, g.name)]
+        return self.weight_matrix()[:, idx].sum(1)
+
+    def weights_of(self, bones):
+        """Summed body weights of the vertex groups of the given bone names, per body vertex."""
+        idx = [g.index for g in self.body.vertex_groups if g.name in bones]
         return self.weight_matrix()[:, idx].sum(1)
 
     def polar(self, pts):
@@ -263,7 +280,8 @@ class Ctx:
         self.attachments.append((ob, 'weights' if weights is not None else 'skin', weights if weights is not None else mask))
 
     def bone(self, ob, bone):
-        self.attachments.append((ob, 'bone', bone))
+        """Rigid attachment to a bone given by role ('neck', 'upper_chest', 'spine', ...) or by name."""
+        self.attachments.append((ob, 'bone', self.rig.resolve(bone)))
 
 
 # -------------------------------------------------------------------- stages driven by build_game

@@ -26,5 +26,5 @@ def build(ctx, p):
     for o in out[1:]:
         add_outline(o, ctx.outline, 0.001)
     for o in out:
-        ctx.bone(o, 'J_Bip_C_Neck')
+        ctx.bone(o, 'neck')
     return out

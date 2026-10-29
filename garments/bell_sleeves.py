@@ -19,8 +19,9 @@ def build(ctx, p):
     cuff_i = int(SL_N * (1 - p.get('cuff', 0.20)))
     out = []
     for side, sx in (('L', 1), ('R', -1)):
-        ua, la, ha = ctx.bh(f'J_Bip_{side}_UpperArm'), ctx.bh(f'J_Bip_{side}_LowerArm'), ctx.bh(f'J_Bip_{side}_Hand')
-        tip = ctx.bh(f'J_Bip_{side}_Middle3')
+        ua, la, ha = ctx.bh(f'upper_arm.{side}'), ctx.bh(f'lower_arm.{side}'), ctx.bh(f'hand.{side}')
+        # middle fingertip joint; rigs without fingers: half a forearm past the wrist
+        tip = ctx.bh(f'middle_tip.{side}') if ctx.rig.opt(f'middle_tip.{side}') else ha + (ha - la) * 0.5
         start = ua + (la - ua) * p.get('start', 0.35)
         end = tip + (tip - ha) / np.linalg.norm(tip - ha) * p.get('overhang', 0.06)
         path = spline([start, (start + la) / 2, la, (la + ha) / 2, ha, end], SL_N)

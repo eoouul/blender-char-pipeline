@@ -127,7 +127,13 @@ def main():
             blender('project_views.py', 'bake', W('game', 'character_polished.blend'), W('views'), W('ai'),
                     W('game', 'character_textured.blend'), ','.join(cfg['project']), env=env, log=L(st))
         elif st == 'parts':
-            blender('split_parts.py', W('game', 'character_textured.blend'), W('game', 'character_parts.blend'),
+            # the bake output when it is newer than the polish output, else the polished model (no ai/bake run)
+            tex, pol = (os.path.join(work, 'game', f) for f in ('character_textured.blend', 'character_polished.blend'))
+            src = 'character_textured.blend'
+            if not os.path.exists(tex) or (os.path.exists(pol) and os.path.getmtime(tex) < os.path.getmtime(pol)):
+                src = 'character_polished.blend'
+                print('    (no bake output newer than polish: parts uses character_polished.blend)')
+            blender('split_parts.py', W('game', src), W('game', 'character_parts.blend'),
                     W('renders', 'parts'), env=env, log=L(st))
         elif st == 'pose':
             blender('pose_render.py', W('game', 'character_parts.blend'), W('renders'), win(ref), 'final', env=env, log=L(st))
