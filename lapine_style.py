@@ -312,6 +312,41 @@ if hair is not None and HAIR_LEN > 1.0:
             kb.data.foreach_set('co', (kc + delta @ inv).ravel())
     print(f'[style] hair lengthened x{HAIR_LEN}: {int(below.sum())} verts')
 
+# ---------------------------------------------------------------- inner hair layer: a darker, slightly shrunk copy
+# fills the gaps between strands (real anime hair models layer an inner volume under the outer clumps)
+if hair is not None and OPT.get('inner', '0') == '1':   # off: tried 10-30, darkened the whole hair (z-fight), gaps stayed
+    inner = hair.copy(); inner.data = hair.data.copy(); inner.name = 'Hair_Inner'
+    for c in hair.users_collection:
+        c.objects.link(inner)
+    Pi = deformed(hair)
+    co = np.empty(len(inner.data.vertices) * 3); inner.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+    X = np.hstack([co, np.ones((len(co), 1))]); A, *_ = np.linalg.lstsq(X, Pi, rcond=None); Minv = np.linalg.inv(A[:3, :])
+    cx, cy = head.x, head.y + 0.005
+    hz = head.z + 0.05
+    newi = Pi.copy()
+    r = np.hypot(Pi[:, 0] - cx, Pi[:, 1] - cy) + 1e-6
+    shrink = np.where(Pi[:, 2] > hz - 0.06, 0.94, 0.88)                     # pull toward the head/back axis
+    newi[:, 0] = cx + (Pi[:, 0] - cx) * shrink
+    newi[:, 1] = cy + (Pi[:, 1] - cy) * shrink
+    newi[:, 2] = Pi[:, 2] + 0.01                                              # shorter so it never peeks out at the hem
+    # widen inner strands a lot so they read as one solid sheet behind the clumps
+    co += (newi - Pi) @ Minv
+    inner.data.vertices.foreach_set('co', co.ravel()); inner.data.update()
+    dark = []
+    for i, m in enumerate(inner.data.materials):
+        if m is None:
+            continue
+        dm = m.copy(); dm.name = m.name + '_inner'
+        em = next((n for n in dm.node_tree.nodes if n.type == 'EMISSION'), None)
+        if em is not None and em.inputs['Color'].is_linked:
+            src = em.inputs['Color'].links[0].from_socket
+            mul = dm.node_tree.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'
+            mul.inputs[0].default_value = 1.0; mul.inputs[7].default_value = (0.62, 0.64, 0.76, 1)
+            dm.node_tree.links.new(src, mul.inputs[6]); dm.node_tree.links.new(mul.outputs[2], em.inputs['Color'])
+        inner.data.materials[i] = dm
+    meshes.append(inner)
+    print('[style] inner hair layer added')
+
 # ---------------------------------------------------------------- A-pose
 def rot_world(name, axis, deg):
     pb = arm.pose.bones.get(name)
