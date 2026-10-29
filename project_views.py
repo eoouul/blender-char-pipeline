@@ -117,6 +117,7 @@ if MODE == 'render':
 AIDIR, OUT_BLEND, NAMES = argv[3], argv[4], argv[5].split(',')
 TEX = int(os.environ.get('PROJ_TEX', '1024'))
 CONSIST = float(os.environ.get('PROJ_CONSIST', '0.45'))   # max colour distance before AI paint is distrusted
+DEPTH_TOL = float(os.environ.get('PROJ_DEPTH_TOL', '0.005'))  # layered cloth sits within ~1 cm: keep this tight
 cams = {int(k): v for k, v in json.load(open(os.path.join(VDIR, 'cameras.json'))).items()}
 views = []
 for az, c in cams.items():
@@ -223,7 +224,7 @@ def bake_object(ob):
             px = c['w'] / 2 + (rel @ c['right']) / c['wpp']
             py = c['h'] / 2 + (rel @ c['up']) / c['wpp']        # rows counted from the bottom (Blender pixel order)
             ix, iy = np.clip(px.astype(int), 0, c['w'] - 1), np.clip(py.astype(int), 0, c['h'] - 1)
-            vis = (np.abs(depth[iy, ix] - z) < 0.012) & ~edge[iy, ix]
+            vis = (np.abs(depth[iy, ix] - z) < DEPTH_TOL) & ~edge[iy, ix]
             facing = np.clip(-(nn @ c['fwd']), 0, 1)
             w = vis * facing ** 3
             # bilinear sample

@@ -239,6 +239,7 @@ for i in range(NZ):
     held = (np.abs(th - np.pi) < np.radians(110)).astype(float)
     pin[i] = held if i == 0 else (held * 0.5 if i == 1 else 0)
 coat = make_obj('Coat', CV.reshape(-1, 3), grid_faces(NZ, NARC), [M['coat'], M['lining'], M['gold']], subsurf=0)
+coat['grid'] = [NZ, NARC]          # rows x cols; row 0 is the pinned top edge (used by pose-time re-simulation)
 add_cloth(coat, pin.ravel(), mass=0.45, bend=4.0, stiff=30, quality=8).collision_settings.collection = COL_COAT
 
 # ------------------------------------------------------------ 7. sleeves
@@ -270,6 +271,7 @@ for side, sx in (('L', 1), ('R', -1)):
     uvl = sl.data.uv_layers.new(name='UVMap')
     lv = np.zeros(len(sl.data.loops), np.int32); sl.data.loops.foreach_get('vertex_index', lv)
     uvl.data.foreach_set('uv', np.stack([(lv % SL_M) / SL_M, (lv // SL_M) / (SL_N - 1)], 1).astype(np.float32).ravel())
+    sl['grid'] = [SL_N, SL_M]
     pw = np.zeros((SL_N, SL_M)); pw[0] = 1; pw[1] = 0.5
     add_cloth(sl, pw.ravel(), mass=0.2, bend=6.0, stiff=35, quality=10).collision_settings.collection = COL_ARM
     sleeves.append((sl, sx, side))
@@ -318,6 +320,7 @@ for i in range(HR):
 hfm = [0 if (f[0] // HC) < 2 else 1 for f in grid_faces(HR, HC)]
 hood = make_obj('Hood', HV.reshape(-1, 3), grid_faces(HR, HC), [M['lining'], M['coat'], M['lining'], M['lining'], M['gold'], M['gold']],
                 hfm, subsurf=0)
+hood['grid'] = [HR, HC]
 hp = np.zeros((HR, HC)); hp[0] = 1; hp[1] = 0.6
 add_cloth(hood, hp.ravel(), mass=0.15, bend=5.0, stiff=30, quality=10).collision_settings.collection = COL_HOOD
 log('simulating hood')
