@@ -13,7 +13,7 @@ import argparse, json, os, subprocess, sys, time
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BLENDER = '/mnt/c/Program Files (x86)/Steam/steamapps/common/Blender/blender.exe'
 COMFY_PY = '/mnt/c/Users/aaewo/AI/ComfyUI/.venv/Scripts/python.exe'
-STAGES = ['toon', 'style', 'build', 'polish', 'views', 'ai', 'bake', 'pose', 'export']
+STAGES = ['toon', 'style', 'build', 'polish', 'views', 'ai', 'bake', 'parts', 'pose', 'export']
 
 
 def win(path):
@@ -79,10 +79,13 @@ def main():
         elif st == 'bake':
             blender('project_views.py', 'bake', W('game', 'character_polished.blend'), W('views'), W('ai'),
                     W('game', 'character_textured.blend'), ','.join(cfg['project']), env=env)
+        elif st == 'parts':
+            blender('split_parts.py', W('game', 'character_textured.blend'), W('game', 'character_parts.blend'),
+                    W('renders', 'parts'), env=env)
         elif st == 'pose':
-            blender('pose_render.py', W('game', 'character_textured.blend'), W('renders'), win(ref), 'final', env=env)
+            blender('pose_render.py', W('game', 'character_parts.blend'), W('renders'), win(ref), 'final', env=env)
         elif st == 'export':
-            blender('export_game.py', W('game', 'character_textured.blend'), W('export'), env=env)
+            blender('export_game.py', W('game', 'character_parts.blend'), W('export'), env=env)
     print('done ->', work)
 
 
