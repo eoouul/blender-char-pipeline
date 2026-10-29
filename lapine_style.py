@@ -216,10 +216,22 @@ if hair is not None and HAIR_LEN > 1.0:
         card_ang[c] = math.atan2(P[lowest, 0] - head.x, P[lowest, 1] - head.y)
     order = sorted(card_ids, key=lambda c: card_ang[c])
     clump_of = {c: int(i * N_CLUMP / max(len(order), 1)) for i, c in enumerate(order)}
-    clump_len = rng.uniform(0.86, 1.08, N_CLUMP)
+    clump_len = rng.uniform(0.97, 1.03, N_CLUMP)
     newP = P.copy()
-    kk = np.array([k * clump_len[clump_of.get(c, 0)] if b else 1.0 for c, b in zip(comp, below)])
-    newP[below, 2] = z_cut - (z_cut - P[below, 2]) * kk[below]
+    TIP = float(OPT.get('tip_frac', 0.30))       # last 30% of each strand (the texture's alpha taper) is barely stretched
+    for c in card_ids:
+        m = np.nonzero(below & (comp == c))[0]
+        if not len(m):
+            continue
+        d = z_cut - P[m, 2]
+        dmax = max(d.max(), 1e-4)
+        ang = card_ang[c]                          # 0 = straight back (+Y), +-pi = front
+        hem = 1.0 - 0.10 * (1 - math.cos(ang)) / 2 # U-shaped hem: back centre longest
+        ktot = k * hem * clump_len[clump_of[c]]
+        kb = max((ktot - TIP * 1.15) / (1 - TIP), 1.0)
+        u = d / dmax
+        newd = np.where(u < 1 - TIP, u * kb, (1 - TIP) * kb + (u - (1 - TIP)) * 1.15) * dmax
+        newP[m, 2] = z_cut - newd
     # tip convergence: in the lower part of each clump, pull strands toward the clump's centre line -> pointed V tips
     z_bottom = newP[below, 2].min()
     for cl in range(N_CLUMP):
@@ -230,7 +242,7 @@ if hair is not None and HAIR_LEN > 1.0:
         cx_, cy_ = newP[m, 0].mean(), newP[m, 1].mean()
         zl = newP[m, 2].min()
         t = np.clip((z_cut - newP[m, 2]) / max(z_cut - zl, 1e-3), 0, 1)
-        pull = (np.clip((t - 0.45) / 0.55, 0, 1) ** 1.6) * 0.75
+        pull = (np.clip((t - 0.70) / 0.30, 0, 1) ** 2.0) * float(OPT.get('clump_pull', 0.25))
         newP[m, 0] += (cx_ - newP[m, 0]) * pull
         newP[m, 1] += (cy_ - newP[m, 1]) * pull
     for c in card_ids:
@@ -239,7 +251,7 @@ if hair is not None and HAIR_LEN > 1.0:
             continue
         zt, zb = newP[m, 2].max(), newP[m, 2].min()
         t = np.clip((zt - newP[m, 2]) / max(zt - zb, 1e-4), 0, 1)
-        taper = np.clip((t - 0.68) / 0.32, 0, 1) ** 1.6 * float(OPT.get('taper', 0.6))
+        taper = np.clip((t - 0.80) / 0.20, 0, 1) ** 2.0 * float(OPT.get('taper', 0.2))
         order_z = np.argsort(newP[m, 2])
         # centre line: running mean of x,y over nearby heights
         zs = newP[m, 2]
@@ -248,6 +260,20 @@ if hair is not None and HAIR_LEN > 1.0:
             cxs, cys = newP[m[near], 0].mean(), newP[m[near], 1].mean()
             newP[m[j], 0] += (cxs - newP[m[j], 0]) * taper[j]
             newP[m[j], 1] += (cys - newP[m[j], 1]) * taper[j]
+    WIDEN = float(OPT.get('widen', 1.45))
+    for c in card_ids:
+        m = np.nonzero(below & (comp == c))[0]
+        if len(m) < 4:
+            continue
+        zs = newP[m, 2]
+        zt, zb = zs.max(), zs.min()
+        t = np.clip((zt - zs) / max(zt - zb, 1e-4), 0, 1)
+        f = 1 + (WIDEN - 1) * np.clip(t / 0.25, 0, 1) * (1 - np.clip((t - 0.85) / 0.15, 0, 1))
+        for j in range(len(m)):
+            near = np.abs(zs - zs[j]) < 0.01
+            cxs, cys = newP[m[near], 0].mean(), newP[m[near], 1].mean()
+            newP[m[j], 0] = cxs + (newP[m[j], 0] - cxs) * f[j]
+            newP[m[j], 1] = cys + (newP[m[j], 1] - cys) * f[j]
     # smooth the stretched region along the mesh (removes shard-like kinks), keeping z
     deg = np.bincount(ed.ravel(), minlength=len(P)).astype(float)
     for _ in range(int(OPT.get('smooth', 16))):
