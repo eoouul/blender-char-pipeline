@@ -179,8 +179,86 @@ if hair is not None and HAIR_LEN > 1.0:
     below = P[:, 2] < z_cut
     z_tip = head.z - HAIR_LEN * 0.18          # hair_len ~ how far below the head the tips reach (3.2 -> about waist)
     k = (z_cut - z_tip) / max(z_cut - P[below, 2].min(), 1e-3)
+    # hair cards = connected components; clumps = neighbouring cards grouped by angle around the head
+    ed = np.empty(len(hair.data.edges) * 2, np.int64); hair.data.edges.foreach_get('vertices', ed); ed = ed.reshape(-1, 2)
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(hair.data); uvl = bm.loops.layers.uv.active
+    fpar = list(range(len(bm.faces)))
+    def ffind(i):
+        while fpar[i] != i:
+            fpar[i] = fpar[fpar[i]]; i = fpar[i]
+        return i
+    for e in bm.edges:
+        lf = e.link_loops
+        if len(lf) != 2:
+            continue
+        l0, l1 = lf
+        a0, b0 = l0[uvl].uv, l0.link_loop_next[uvl].uv
+        a1, b1 = l1.link_loop_next[uvl].uv, l1[uvl].uv            # opposite winding
+        if (a0 - a1).length < 1e-4 and (b0 - b1).length < 1e-4:
+            r0, r1 = ffind(l0.face.index), ffind(l1.face.index)
+            if r0 != r1:
+                fpar[r0] = r1
+    comp = np.zeros(len(P), np.int64)
+    for f in bm.faces:
+        c = ffind(f.index)
+        for v in f.verts:
+            comp[v.index] = c
+    bm.free()
+    rng = np.random.default_rng(int(OPT.get('seed', 5)))
+    N_CLUMP = int(OPT.get('clumps', 16))
+    card_ids = np.unique(comp[below])
+    card_ang, card_tip = {}, {}
+    for c in card_ids:
+        idx = np.nonzero(comp == c)[0]
+        lowest = idx[np.argmin(P[idx, 2])]
+        card_tip[c] = lowest
+        card_ang[c] = math.atan2(P[lowest, 0] - head.x, P[lowest, 1] - head.y)
+    order = sorted(card_ids, key=lambda c: card_ang[c])
+    clump_of = {c: int(i * N_CLUMP / max(len(order), 1)) for i, c in enumerate(order)}
+    clump_len = rng.uniform(0.86, 1.08, N_CLUMP)
     newP = P.copy()
-    newP[below, 2] = z_cut - (z_cut - P[below, 2]) * k
+    kk = np.array([k * clump_len[clump_of.get(c, 0)] if b else 1.0 for c, b in zip(comp, below)])
+    newP[below, 2] = z_cut - (z_cut - P[below, 2]) * kk[below]
+    # tip convergence: in the lower part of each clump, pull strands toward the clump's centre line -> pointed V tips
+    z_bottom = newP[below, 2].min()
+    for cl in range(N_CLUMP):
+        members = [c for c in card_ids if clump_of[c] == cl]
+        if not members:
+            continue
+        m = below & np.isin(comp, members)
+        cx_, cy_ = newP[m, 0].mean(), newP[m, 1].mean()
+        zl = newP[m, 2].min()
+        t = np.clip((z_cut - newP[m, 2]) / max(z_cut - zl, 1e-3), 0, 1)
+        pull = (np.clip((t - 0.45) / 0.55, 0, 1) ** 1.6) * 0.75
+        newP[m, 0] += (cx_ - newP[m, 0]) * pull
+        newP[m, 1] += (cy_ - newP[m, 1]) * pull
+    for c in card_ids:
+        m = np.nonzero(below & (comp == c))[0]
+        if len(m) < 4:
+            continue
+        zt, zb = newP[m, 2].max(), newP[m, 2].min()
+        t = np.clip((zt - newP[m, 2]) / max(zt - zb, 1e-4), 0, 1)
+        taper = np.clip((t - 0.68) / 0.32, 0, 1) ** 1.6 * float(OPT.get('taper', 0.6))
+        order_z = np.argsort(newP[m, 2])
+        # centre line: running mean of x,y over nearby heights
+        zs = newP[m, 2]
+        for j in range(len(m)):
+            near = np.abs(zs - zs[j]) < 0.01
+            cxs, cys = newP[m[near], 0].mean(), newP[m[near], 1].mean()
+            newP[m[j], 0] += (cxs - newP[m[j], 0]) * taper[j]
+            newP[m[j], 1] += (cys - newP[m[j], 1]) * taper[j]
+    # smooth the stretched region along the mesh (removes shard-like kinks), keeping z
+    deg = np.bincount(ed.ravel(), minlength=len(P)).astype(float)
+    for _ in range(int(OPT.get('smooth', 16))):
+        acc = np.zeros_like(newP)
+        np.add.at(acc, ed[:, 0], newP[ed[:, 1]]); np.add.at(acc, ed[:, 1], newP[ed[:, 0]])
+        avg = acc / np.maximum(deg, 1)[:, None]
+        w = (below * np.clip((z_cut - newP[:, 2]) / 0.15, 0, 1) * 0.5)[:, None]
+        newP[:, :2] = newP[:, :2] * (1 - w) + avg[:, :2] * w
+        wz = w * 0.5                       # a little z smoothing too, so tip facets don't fold
+        newP[:, 2:] = newP[:, 2:] * (1 - wz) + avg[:, 2:] * wz
+    print(f'[style] hair: {len(card_ids)} cards in {N_CLUMP} clumps')
     # drape: hair falls in front of or behind the body (decided by where the strand starts), clearing the surface in Y
     cx, cy = head.x, head.y
     for i in np.nonzero(below)[0]:
@@ -228,14 +306,31 @@ if ARM:
 ol = bpy.data.materials.new('Outline'); ol.node_tree.nodes.clear()
 oo = ol.node_tree.nodes.new('ShaderNodeOutputMaterial'); oe = ol.node_tree.nodes.new('ShaderNodeEmission')
 oe.inputs['Color'].default_value = lin('#3a3340'); ol.node_tree.links.new(oe.outputs[0], oo.inputs['Surface']); ol.use_backface_culling = True
+def world_scale(o):
+    """metres per local unit after the armature (rest pose)."""
+    try:
+        d = deformed(o)
+        c = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', c); c = c.reshape(-1, 3)
+        return float(np.linalg.norm(d.max(0) - d.min(0)) / max(np.linalg.norm(c.max(0) - c.min(0)), 1e-9))
+    except Exception:
+        return 1.0
+
+
 for o in meshes:
     if re.search(r'Eye|Eyebrow|Line_Mesh', o.name) or o.name not in bpy.data.objects:
         continue
+    sc_ = world_scale(o)
     n = len(o.data.materials)
     for _ in range(n):
         o.data.materials.append(ol)
-    md = o.modifiers.new('Outline', 'SOLIDIFY'); md.thickness = 0.0012; md.offset = 1
+    md = o.modifiers.new('Outline', 'SOLIDIFY'); md.thickness = 0.0012 / sc_; md.offset = 1
     md.use_flip_normals = True; md.use_rim = False; md.material_offset = n
+    if o.name.startswith('Hair'):
+        md.thickness = float(OPT.get('hair_outline', 0.0018)) / sc_
+        hol = ol.copy(); hol.name = 'Outline_Hair'
+        next(x for x in hol.node_tree.nodes if x.type == 'EMISSION').inputs['Color'].default_value = lin('#6a6f8f')
+        for i in range(n, 2 * n):
+            o.data.materials[i] = hol
 
 cam = bpy.data.objects.new('Cam', bpy.data.cameras.new('Cam')); scene.collection.objects.link(cam); scene.camera = cam
 sun = bpy.data.objects.new('Sun', bpy.data.lights.new('Sun', 'SUN')); scene.collection.objects.link(sun); sun.data.energy = 3
