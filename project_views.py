@@ -6,12 +6,22 @@
 import bpy, json, math, os, sys
 import numpy as np
 from mathutils import Vector
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bkit import render_engine
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 MODE, BLEND, VDIR = argv[0], argv[1], argv[2]
 os.makedirs(VDIR, exist_ok=True)
 bpy.ops.wm.open_mainfile(filepath=BLEND)
 scene = bpy.context.scene
+if MODE == 'render':
+    ENGINE = render_engine(scene)
+    # Workbench ignores node shaders, so the depth (emission override) and albedo (flattened toon ramp) passes
+    # need Cycles there (1 sample, CPU is fine); with EEVEE every pass stays on EEVEE as before
+    NODE_ENGINE = 'CYCLES' if ENGINE == 'BLENDER_WORKBENCH' else ENGINE
+if MODE == 'render' and NODE_ENGINE == 'CYCLES':
+    scene.cycles.samples, scene.cycles.use_denoising, scene.cycles.use_adaptive_sampling = 1, False, False
+    scene.cycles.pixel_filter_type = 'BOX'
 VIEWS = [0, 45, -45, 90, -90, 180]
 W, H = 832, 1216
 Z0, Z1 = 4.0, 8.0
@@ -71,10 +81,10 @@ if MODE == 'render':
     for az in VIEWS:
         cams[az] = cam_setup(az, top)
         scene.view_settings.view_transform = 'Standard'
-        outlines(True); scene.view_layers[0].material_override = None
+        outlines(True); scene.view_layers[0].material_override = None; scene.render.engine = ENGINE
         scene.render.image_settings.color_depth = '8'
         scene.render.filepath = os.path.join(VDIR, f'color_{az}.png'); bpy.ops.render.render(write_still=True)
-        outlines(False); scene.view_layers[0].material_override = dm
+        outlines(False); scene.view_layers[0].material_override = dm; scene.render.engine = NODE_ENGINE
         scene.view_settings.view_transform = 'Raw'
         scene.render.image_settings.color_depth = '16'
         scene.render.filepath = os.path.join(VDIR, f'depthraw_{az}.png'); bpy.ops.render.render(write_still=True)
@@ -104,7 +114,7 @@ if MODE == 'render':
                     e0, e1 = n.color_ramp.elements
                     saved.append((e0, tuple(e0.color)))
                     e0.color = e1.color
-        outlines(False)
+        outlines(False); scene.render.engine = NODE_ENGINE
         scene.render.filepath = os.path.join(VDIR, f'albedo_{az}.png'); bpy.ops.render.render(write_still=True)
         for e0, col in saved:
             e0.color = col

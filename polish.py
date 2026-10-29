@@ -4,7 +4,7 @@
 import bpy, math, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bkit import lin, shoot, save_sheet
+from bkit import lin, shoot, save_sheet, render_engine
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 BLEND, OUT = argv[0], argv[1]
@@ -113,6 +113,7 @@ em = next(n for n in ol.node_tree.nodes if n.type == 'EMISSION')
 em.inputs['Color'].default_value = lin('#3b3346')
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'character_polished.blend'))
+render_engine(scene)   # check renders only; the saved file keeps EEVEE
 hc = (head[0], head[1], head[2] + 0.06)
 save_sheet([np.hstack([shoot(os.path.join(R_DIR, f'face_{az}.png'), hc, az, 4, 0.40, 600, 600, bg=1.0) for az in (0, -30, -70)])],
            os.path.join(R_DIR, 'face_sheet.png'))

@@ -1,0 +1,1374 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/eoouul/blender-char-pipeline/schema/character.schema.json",
+  "title": "Character pipeline config (characters/<name>/character.json)",
+  "description": "Every key the pipeline stages read. Keys starting with '_' are free-form notes and are ignored. Checked by run_pipeline.py (stdlib validator in config_check.py) before any stage runs.",
+  "type": "object",
+  "required": [
+    "base",
+    "reference"
+  ],
+  "patternProperties": {
+    "^_": {}
+  },
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Character name; also the default export file name."
+    },
+    "note": {
+      "type": "string",
+      "description": "Free-form note (ignored)."
+    },
+    "base": {
+      "type": "string",
+      "pattern": "\\.(glb|vrm|fbx|GLB|VRM|FBX)$",
+      "x-error-ko": "베이스 모델은 .glb / .vrm / .fbx 파일이어야 합니다",
+      "x-error-en": "base model must be a .glb / .vrm / .fbx file",
+      "description": "Base model path relative to the repo root, e.g. base/Sendagaya_Shino.glb (VRoid VRM/GLB, or FBX). Read by the toon stage."
+    },
+    "reference": {
+      "type": "string",
+      "pattern": "\\.(png|jpg|jpeg|webp|PNG|JPG|JPEG|WEBP)$",
+      "x-error-ko": "참고 그림은 .png / .jpg / .webp 파일이어야 합니다",
+      "x-error-en": "reference must be a .png / .jpg / .webp image",
+      "description": "Reference illustration path relative to the repo root. Read by style, build, ai (IP-Adapter style) and pose."
+    },
+    "toon": {
+      "type": "object",
+      "description": "toonify_base.py: toon materials, recolour, parts to delete, arm pose.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "delete": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Material-name substrings; every face using a matching material is deleted (e.g. 'AccessoryNeck', 'HAIR_02')."
+        },
+        "arm": {
+          "type": "number",
+          "description": "Degrees to lower the upper arms from the T-pose in the toon preview. 0 = keep T-pose (recommended: build bakes its own A-pose). Default 68.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "shade_tint": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "0..1",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "RGB multiplier (0..1, linear) applied to the shadow side of every toon material. Default [0.80, 0.74, 0.86]."
+        },
+        "palette": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/gradient"
+          },
+          "description": "Recolour: material-name substring -> gradient of >=2 #RRGGBB stops, dark to light, mapped onto the texture's brightness."
+        }
+      }
+    },
+    "face": {
+      "type": "object",
+      "description": "style_ref.py: painted iris colours and the facial expression.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "iris": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Iris paint colours. Missing keys keep the built-in defaults.",
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/hexColor",
+              "description": "Top of the iris (darkest band)."
+            },
+            "mid": {
+              "$ref": "#/$defs/hexColor",
+              "description": "Upper-middle band."
+            },
+            "light": {
+              "$ref": "#/$defs/hexColor",
+              "description": "Lower-middle band."
+            },
+            "pale": {
+              "$ref": "#/$defs/hexColor",
+              "description": "Bottom of the iris (brightest band)."
+            },
+            "ring": {
+              "$ref": "#/$defs/hexColor",
+              "description": "Outer limbal ring."
+            },
+            "pupil": {
+              "$ref": "#/$defs/hexColor",
+              "description": "Pupil."
+            }
+          }
+        },
+        "expression": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/vroidFcl"
+          },
+          "additionalProperties": {
+            "type": "number",
+            "description": "weight",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "VRoid Fcl_* blend shape name (without the 'Fcl_' prefix) -> weight 0..1."
+        }
+      }
+    },
+    "outfit": {
+      "type": "object",
+      "description": "build_game.py: garment colours, garment list, proportions.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "colors": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/colorPair"
+          },
+          "description": "Palette: colour role -> [lit, shade]. Garments use the roles coat, lining, lining_dark, trim, gem, black by default; missing ones keep the built-in colours and extra names can be referenced from a garment's params.colors.",
+          "properties": {
+            "coat": {
+              "$ref": "#/$defs/colorPair",
+              "description": "Coat/cape outside, sleeves, hood outside."
+            },
+            "lining": {
+              "$ref": "#/$defs/colorPair",
+              "description": "Linings and sleeve cuffs."
+            },
+            "lining_dark": {
+              "$ref": "#/$defs/colorPair",
+              "description": "Inside of the sleeves."
+            },
+            "trim": {
+              "$ref": "#/$defs/colorPair",
+              "description": "Gold trims, brooch frame, buckle, chain."
+            },
+            "gem": {
+              "$ref": "#/$defs/colorPair",
+              "description": "Brooch and cuff gems."
+            },
+            "black": {
+              "$ref": "#/$defs/colorPair",
+              "description": "Stand collar, belt, coat button, default skirt/socks."
+            }
+          }
+        },
+        "garments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/garment"
+          },
+          "minItems": 1,
+          "description": "Outfit built from the garment library, in order. Omitted -> the silver_coat outfit (open_coat, bell_sleeves, hood_down, stand_collar, brooch_bolo, belt_chain)."
+        },
+        "proportions": {
+          "type": "object",
+          "description": "Mesh edits to the base before the outfit is built.",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^_": {}
+          },
+          "properties": {
+            "skirt_scale": {
+              "type": "number",
+              "description": "Stretch factor for the base model's skirt length (1 = unchanged). Default 1.75.",
+              "minimum": 0.2,
+              "maximum": 5
+            },
+            "hair_scale": {
+              "type": "number",
+              "description": "Stretch factor for hair below the shoulders (1 = unchanged). Default 1.5.",
+              "minimum": 0.2,
+              "maximum": 5
+            }
+          }
+        }
+      }
+    },
+    "ai": {
+      "type": "object",
+      "description": "ai/comfy_client.py (ComfyUI img2img + ControlNet + IP-Adapter). Required when the ai stage runs.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Danbooru-style tags shared by every view."
+        },
+        "view_prompts": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "0",
+              "45",
+              "-45",
+              "90",
+              "-90",
+              "180"
+            ]
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "View azimuth -> extra tags for that view. Only these views are repainted."
+        },
+        "seed": {
+          "type": "integer",
+          "description": "Random seed (same seed -> same painting).",
+          "minimum": 0
+        },
+        "denoise": {
+          "type": "number",
+          "description": "How much the AI may change the render (0 = nothing, 1 = everything). ~0.5-0.65.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "cn_strength": {
+          "type": "number",
+          "description": "Depth ControlNet strength (shape fidelity).",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "cn_end": {
+          "type": "number",
+          "description": "Fraction of sampling steps the ControlNets stay active.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "edge_strength": {
+          "type": "number",
+          "description": "Canny edge ControlNet strength (keeps seams/silhouette).",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "ip_weight": {
+          "type": "number",
+          "description": "IP-Adapter weight: how strongly the reference's art style is copied.",
+          "minimum": 0,
+          "maximum": 2
+        }
+      },
+      "required": [
+        "prompt",
+        "view_prompts",
+        "seed",
+        "denoise",
+        "cn_strength",
+        "cn_end",
+        "edge_strength",
+        "ip_weight"
+      ]
+    },
+    "project": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/projectObject"
+      },
+      "description": "Objects whose textures are replaced by the projected AI paintings in the bake stage. Required when the bake stage runs."
+    },
+    "parts": {
+      "type": "object",
+      "description": "split_parts.py: how bundled meshes are split into named parts.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "split_objects": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "description": "Meshes that bundle several items and are split by material (default [\"Body\"])."
+        },
+        "material_parts": {
+          "type": "array",
+          "description": "Extra [material-name regex, part name] rules, checked before the built-in ones (_SKIN->Body, Tops->Top, Bottoms->Bottom, Shoes->Shoes, HairBack->Hair_Back, Accessory->Acc_Base).",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "prefixItems": [
+              {
+                "type": "string",
+                "format": "regex",
+                "minLength": 1
+              },
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+                "x-error-ko": "부품 이름은 영문자로 시작하고 영문/숫자/_ 만 쓸 수 있습니다",
+                "x-error-en": "part names start with a letter and use only letters, digits and _"
+              }
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "export": {
+      "type": "object",
+      "description": "export_game.py: game-engine export (FBX / GLB / VRM).",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Export file name (default: the character name)."
+        },
+        "subsurf": {
+          "anyOf": [
+            {
+              "const": "auto"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            }
+          ],
+          "description": "\"auto\" keeps subdivision while the triangle budget allows, 0 removes it, 1-3 forces that level.",
+          "x-error-ko": "\"auto\" 또는 0~3 정수여야 합니다",
+          "x-error-en": "must be \"auto\" or an integer 0-3"
+        },
+        "max_tris": {
+          "type": "integer",
+          "description": "Triangle budget for subsurf=auto.",
+          "minimum": 1000
+        },
+        "join": {
+          "type": "boolean",
+          "description": "Join all meshes into one object."
+        },
+        "max_texture": {
+          "type": "integer",
+          "description": "Largest baked texture size (px).",
+          "minimum": 64,
+          "maximum": 8192
+        },
+        "fbx": {
+          "anyOf": [
+            {
+              "enum": [
+                "unity",
+                "unreal"
+              ]
+            },
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "unity",
+                  "unreal"
+                ]
+              }
+            }
+          ],
+          "description": "FBX flavours to write: \"unity\", \"unreal\" or a list ([] = no FBX).",
+          "x-error-ko": "\"unity\", \"unreal\" 또는 그 목록이어야 합니다",
+          "x-error-en": "must be \"unity\", \"unreal\" or a list of them"
+        },
+        "gltf": {
+          "type": "boolean",
+          "description": "Write <name>.glb."
+        },
+        "vrm": {
+          "type": "boolean",
+          "description": "Write <name>.vrm (needs the VRM add-on)."
+        },
+        "face_normals": {
+          "type": "boolean",
+          "description": "Keep the radial face normals."
+        },
+        "save_blend": {
+          "type": "boolean",
+          "description": "Keep <name>_export.blend."
+        },
+        "max_influences": {
+          "type": "integer",
+          "description": "Bone influences per vertex.",
+          "minimum": 1,
+          "maximum": 8
+        }
+      }
+    }
+  },
+  "$defs": {
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#?[0-9A-Fa-f]{6}$",
+      "description": "sRGB colour as #RRGGBB.",
+      "x-error-ko": "색상은 #RRGGBB 형식(예: #a9b0cc)이어야 합니다",
+      "x-error-en": "must be a colour like #RRGGBB (e.g. #a9b0cc)"
+    },
+    "colorPair": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/hexColor"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "[lit colour, shadow colour]."
+    },
+    "gradient": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/hexColor"
+      },
+      "minItems": 2
+    },
+    "colorRole": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "$ref": "#/$defs/colorPair"
+        }
+      ],
+      "description": "A palette key from outfit.colors (\"coat\", \"trim\", ...) or a [lit, shade] #RRGGBB pair.",
+      "x-error-ko": "outfit.colors 의 이름(예: \"coat\") 또는 [밝은색, 그림자색] 두 개의 #RRGGBB 여야 합니다",
+      "x-error-en": "must be an outfit.colors name (e.g. \"coat\") or a [lit, shade] pair of #RRGGBB"
+    },
+    "garment": {
+      "type": "object",
+      "description": "One garment from the garments/ library.",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "type": {
+          "enum": [
+            "open_coat",
+            "bell_sleeves",
+            "hood_down",
+            "stand_collar",
+            "brooch_bolo",
+            "belt_chain",
+            "cape",
+            "long_skirt_overlay",
+            "ribbon_tie",
+            "thigh_highs"
+          ],
+          "description": "Garment module in garments/."
+        },
+        "params": {
+          "type": "object",
+          "description": "Shape/colour parameters; omitted ones use the module defaults."
+        },
+        "layer": {
+          "type": "integer",
+          "description": "Override the build layer: 0 = cloth on the body, 1 = cloth over layer-0 cloth, 2 = rigid accessories.",
+          "minimum": 0,
+          "maximum": 2
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "open_coat"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params_open_coat"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "bell_sleeves"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params_bell_sleeves"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "hood_down"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params_hood_down"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "stand_collar"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params_stand_collar"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "brooch_bolo"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params_brooch_bolo"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "belt_chain"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params_belt_chain"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "cape"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params_cape"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "long_skirt_overlay"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params_long_skirt_overlay"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ribbon_tie"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params_ribbon_tie"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "thigh_highs"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params_thigh_highs"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "projectObject": {
+      "anyOf": [
+        {
+          "enum": [
+            "Body",
+            "Face",
+            "Hair001",
+            "Coat",
+            "CoatButton",
+            "Sleeve.L",
+            "Sleeve.R",
+            "CuffGems",
+            "Hood",
+            "StandCollar",
+            "CollarTrim",
+            "CollarButton",
+            "BroochFrame",
+            "BroochGem",
+            "BroochShine",
+            "BoloCords",
+            "Belt",
+            "Buckle",
+            "Chain",
+            "Cape",
+            "Skirt",
+            "RibbonTie",
+            "ThighHighs",
+            "GoldTrim"
+          ]
+        },
+        {
+          "type": "string",
+          "pattern": "^Trim_"
+        }
+      ],
+      "description": "An object that exists after build/polish: VRoid base objects, garment objects, or merged Trim_<material> trims.",
+      "x-error-ko": "bake 할 수 있는 오브젝트 이름이 아닙니다 (README.ko.md 의 project 표 참고)",
+      "x-error-en": "is not an object the build creates (see the project table in README.ko.md)"
+    },
+    "vroidFcl": {
+      "description": "Must match bkit.VROID_FCL (tests/test_config.py checks this).",
+      "enum": [
+        "ALL_Angry",
+        "ALL_Fun",
+        "ALL_Joy",
+        "ALL_Sorrow",
+        "ALL_Surprised",
+        "BRW_Angry",
+        "BRW_Fun",
+        "BRW_Joy",
+        "BRW_Sorrow",
+        "BRW_Surprised",
+        "EYE_Natural",
+        "EYE_Angry",
+        "EYE_Close",
+        "EYE_Close_R",
+        "EYE_Close_L",
+        "EYE_Joy",
+        "EYE_Joy_R",
+        "EYE_Joy_L",
+        "EYE_Sorrow",
+        "EYE_Surprised",
+        "EYE_Extra",
+        "MTH_Up",
+        "MTH_Down",
+        "MTH_Angry",
+        "MTH_Neutral",
+        "MTH_Fun",
+        "MTH_Joy",
+        "MTH_Sorrow",
+        "MTH_Surprised",
+        "MTH_A",
+        "MTH_I",
+        "MTH_U",
+        "MTH_E",
+        "MTH_O",
+        "HA_Fung1",
+        "HA_Fung1_Low",
+        "HA_Fung1_Up",
+        "HA_Fung2",
+        "HA_Fung2_Low",
+        "HA_Fung2_Up",
+        "EyeExtra_On"
+      ]
+    },
+    "params_open_coat": {
+      "type": "object",
+      "description": "Open coat body, cloth-simulated. Objects: Coat, CoatButton (+ GoldTrim).",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "length": {
+          "type": "number",
+          "description": "Hem drop below the knee joint (m).",
+          "minimum": -0.5,
+          "maximum": 1.0
+        },
+        "gap": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "deg",
+            "minimum": 0,
+            "maximum": 90
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Front opening half-angle [at the top, at the hem] in degrees."
+        },
+        "off_shoulder": {
+          "type": "boolean",
+          "description": "Hang from the back of the shoulders (true) or pin along the neckline (false)."
+        },
+        "ease": {
+          "type": "number",
+          "description": "Distance off the body (m).",
+          "minimum": 0,
+          "maximum": 0.2
+        },
+        "flare": {
+          "type": "number",
+          "description": "Extra hem radius (m).",
+          "minimum": 0,
+          "maximum": 0.5
+        },
+        "button": {
+          "type": "boolean",
+          "description": "Add the coat button."
+        },
+        "colors": {
+          "type": "object",
+          "description": "Colour roles of this garment: a palette key from outfit.colors (e.g. \"coat\") or a [lit, shade] pair.",
+          "additionalProperties": false,
+          "properties": {
+            "coat": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "lining": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "trim": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "button": {
+              "$ref": "#/$defs/colorRole"
+            }
+          }
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Cloth simulation frames for this garment's layer (more = settles longer, slower).",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "params_bell_sleeves": {
+      "type": "object",
+      "description": "Bell sleeves on both arms, cloth-simulated. Objects: Sleeve.L, Sleeve.R, CuffGems.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "radii": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "m",
+            "minimum": 0.02,
+            "maximum": 0.3
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "Minimum radii (m) at 0 %, 35 %, 70 % and 100 % along the sleeve."
+        },
+        "start": {
+          "type": "number",
+          "description": "Where the sleeve starts, as a fraction down the upper arm.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "overhang": {
+          "type": "number",
+          "description": "How far past the fingertips (m).",
+          "minimum": -0.1,
+          "maximum": 0.3
+        },
+        "cuff": {
+          "type": "number",
+          "description": "Cuff length as a fraction of the sleeve.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "gems": {
+          "type": "boolean",
+          "description": "Add cuff gems."
+        },
+        "seams": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "description": "u",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "description": "Seam line positions around the sleeve (0..1)."
+        },
+        "colors": {
+          "type": "object",
+          "description": "Colour roles of this garment: a palette key from outfit.colors (e.g. \"coat\") or a [lit, shade] pair.",
+          "additionalProperties": false,
+          "properties": {
+            "sleeve": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "cuff": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "inner": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "trim": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "gem": {
+              "$ref": "#/$defs/colorRole"
+            }
+          }
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Cloth simulation frames for this garment's layer (more = settles longer, slower).",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "params_hood_down": {
+      "type": "object",
+      "description": "Hood worn down over the back, cloth-simulated over settled cloth. Object: Hood.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "depth": {
+          "type": "number",
+          "description": "How far the hood falls at the back (m).",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "opening": {
+          "type": "number",
+          "description": "Front half-angle (deg).",
+          "minimum": 0,
+          "maximum": 90
+        },
+        "rim": {
+          "type": "number",
+          "description": "Rim distance outside the neck (m).",
+          "minimum": 0,
+          "maximum": 0.3
+        },
+        "bulge": {
+          "type": "number",
+          "description": "Outward bulge (m).",
+          "minimum": 0,
+          "maximum": 0.3
+        },
+        "colors": {
+          "type": "object",
+          "description": "Colour roles of this garment: a palette key from outfit.colors (e.g. \"coat\") or a [lit, shade] pair.",
+          "additionalProperties": false,
+          "properties": {
+            "inner": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "outer": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "trim": {
+              "$ref": "#/$defs/colorRole"
+            }
+          }
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Cloth simulation frames for this garment's layer (more = settles longer, slower).",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "params_stand_collar": {
+      "type": "object",
+      "description": "Stand collar on the neck bone. Objects: StandCollar, CollarTrim, CollarButton.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "below": {
+          "type": "number",
+          "description": "Bottom edge below the neck joint (m).",
+          "minimum": -0.2,
+          "maximum": 0.2
+        },
+        "above": {
+          "type": "number",
+          "description": "Top edge above the neck joint (m).",
+          "minimum": -0.2,
+          "maximum": 0.2
+        },
+        "button": {
+          "type": "boolean",
+          "description": "Add the front button."
+        },
+        "trim": {
+          "type": "boolean",
+          "description": "Add the trim ring."
+        },
+        "colors": {
+          "type": "object",
+          "description": "Colour roles of this garment: a palette key from outfit.colors (e.g. \"coat\") or a [lit, shade] pair.",
+          "additionalProperties": false,
+          "properties": {
+            "cloth": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "trim": {
+              "$ref": "#/$defs/colorRole"
+            }
+          }
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Cloth simulation frames for this garment's layer (more = settles longer, slower).",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "params_brooch_bolo": {
+      "type": "object",
+      "description": "Gem brooch + bolo cords on the upper chest bone. Objects: BroochFrame, BroochGem, BroochShine, BoloCords.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "drop": {
+          "type": "number",
+          "description": "Distance below the neck joint (m).",
+          "minimum": 0,
+          "maximum": 0.4
+        },
+        "cords": {
+          "type": "boolean",
+          "description": "Add the bolo cords."
+        },
+        "cord_length": {
+          "type": "number",
+          "description": "Cord length (m).",
+          "minimum": 0,
+          "maximum": 0.6
+        },
+        "colors": {
+          "type": "object",
+          "description": "Colour roles of this garment: a palette key from outfit.colors (e.g. \"coat\") or a [lit, shade] pair.",
+          "additionalProperties": false,
+          "properties": {
+            "frame": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "gem": {
+              "$ref": "#/$defs/colorRole"
+            }
+          }
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Cloth simulation frames for this garment's layer (more = settles longer, slower).",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "params_belt_chain": {
+      "type": "object",
+      "description": "Belt with buckle and optional bead chain on the spine bone. Objects: Belt, Buckle, Chain.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "width": {
+          "type": "number",
+          "description": "Belt half-height (m).",
+          "minimum": 0.002,
+          "maximum": 0.1
+        },
+        "chain": {
+          "type": "boolean",
+          "description": "Add the hanging chain."
+        },
+        "charms": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "description": "bead index",
+            "minimum": 0,
+            "maximum": 25
+          },
+          "description": "Bead indices (0..25) that get a charm."
+        },
+        "sag": {
+          "type": "number",
+          "description": "Chain sag (m).",
+          "minimum": 0,
+          "maximum": 0.5
+        },
+        "colors": {
+          "type": "object",
+          "description": "Colour roles of this garment: a palette key from outfit.colors (e.g. \"coat\") or a [lit, shade] pair.",
+          "additionalProperties": false,
+          "properties": {
+            "belt": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "metal": {
+              "$ref": "#/$defs/colorRole"
+            }
+          }
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Cloth simulation frames for this garment's layer (more = settles longer, slower).",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "params_cape": {
+      "type": "object",
+      "description": "Short shoulder cape, cloth-simulated. Object: Cape.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "length": {
+          "type": "number",
+          "description": "Front/back hem below the shoulder joint (m).",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "side_length": {
+          "type": "number",
+          "description": "Hem over the arms (m).",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max_slant": {
+          "type": "number",
+          "description": "Maximum slant length (m).",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "gap": {
+          "type": "number",
+          "description": "Front opening half-angle (deg).",
+          "minimum": 0,
+          "maximum": 90
+        },
+        "clearance": {
+          "type": "number",
+          "description": "Clearance above the body (m).",
+          "minimum": 0,
+          "maximum": 0.2
+        },
+        "trim": {
+          "type": "boolean",
+          "description": "Add the gold edge trim."
+        },
+        "colors": {
+          "type": "object",
+          "description": "Colour roles of this garment: a palette key from outfit.colors (e.g. \"coat\") or a [lit, shade] pair.",
+          "additionalProperties": false,
+          "properties": {
+            "outer": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "lining": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "trim": {
+              "$ref": "#/$defs/colorRole"
+            }
+          }
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Cloth simulation frames for this garment's layer (more = settles longer, slower).",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "params_long_skirt_overlay": {
+      "type": "object",
+      "description": "Long pleated skirt over the base skirt, cloth-simulated. Object: Skirt.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "length": {
+          "type": "number",
+          "description": "Length as a fraction of waist -> floor.",
+          "minimum": 0.05,
+          "maximum": 1
+        },
+        "pleats": {
+          "type": "integer",
+          "description": "Number of pleats.",
+          "minimum": 0,
+          "maximum": 200
+        },
+        "pleat_depth": {
+          "type": "number",
+          "description": "Pleat depth (m).",
+          "minimum": 0,
+          "maximum": 0.1
+        },
+        "ease": {
+          "type": "number",
+          "description": "Distance off the body (m).",
+          "minimum": 0,
+          "maximum": 0.2
+        },
+        "flare": {
+          "type": "number",
+          "description": "Extra hem radius (m).",
+          "minimum": 0,
+          "maximum": 0.5
+        },
+        "rise": {
+          "type": "number",
+          "description": "Waistband height above the narrowest waist (m).",
+          "minimum": -0.3,
+          "maximum": 0.3
+        },
+        "hem_trim": {
+          "type": "boolean",
+          "description": "Add a trim along the hem."
+        },
+        "colors": {
+          "type": "object",
+          "description": "Colour roles of this garment: a palette key from outfit.colors (e.g. \"coat\") or a [lit, shade] pair.",
+          "additionalProperties": false,
+          "properties": {
+            "skirt": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "inner": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "trim": {
+              "$ref": "#/$defs/colorRole"
+            }
+          }
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Cloth simulation frames for this garment's layer (more = settles longer, slower).",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "params_ribbon_tie": {
+      "type": "object",
+      "description": "Ribbon bow at the throat. Object: RibbonTie.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "size": {
+          "type": "number",
+          "description": "Scale (1 = default).",
+          "minimum": 0.1,
+          "maximum": 5
+        },
+        "tail_length": {
+          "type": "number",
+          "description": "Tail length (m).",
+          "minimum": 0,
+          "maximum": 0.5
+        },
+        "tilt": {
+          "type": "number",
+          "description": "Loop angle up (deg).",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "colors": {
+          "type": "object",
+          "description": "Colour roles of this garment: a palette key from outfit.colors (e.g. \"coat\") or a [lit, shade] pair.",
+          "additionalProperties": false,
+          "properties": {
+            "ribbon": {
+              "$ref": "#/$defs/colorRole"
+            }
+          }
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Cloth simulation frames for this garment's layer (more = settles longer, slower).",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "params_thigh_highs": {
+      "type": "object",
+      "description": "Thigh-high socks as a thin shell on the legs. Object: ThighHighs.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "top": {
+          "type": "number",
+          "description": "Band height: 0 = knee, 1 = hip.",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "offset": {
+          "type": "number",
+          "description": "Distance off the skin (m).",
+          "minimum": 0,
+          "maximum": 0.05
+        },
+        "band": {
+          "type": "number",
+          "description": "Top band height (m).",
+          "minimum": 0,
+          "maximum": 0.2
+        },
+        "colors": {
+          "type": "object",
+          "description": "Colour roles of this garment: a palette key from outfit.colors (e.g. \"coat\") or a [lit, shade] pair.",
+          "additionalProperties": false,
+          "properties": {
+            "sock": {
+              "$ref": "#/$defs/colorRole"
+            },
+            "band": {
+              "$ref": "#/$defs/colorRole"
+            }
+          }
+        },
+        "frames": {
+          "type": "integer",
+          "description": "Cloth simulation frames for this garment's layer (more = settles longer, slower).",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    }
+  }
+}

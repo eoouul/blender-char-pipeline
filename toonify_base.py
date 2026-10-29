@@ -340,9 +340,10 @@ def rotate_bone_world(pb, axis, deg):
     bpy.context.view_layer.update()
 
 
-if float(CFG.get('arm', OPT.get('arm', 68))) != 0:
-    rotate_bone_world(bone('upper_arm.L'), 'Y', float(OPT.get('arm', 68)))
-    rotate_bone_world(bone('upper_arm.R'), 'Y', -float(OPT.get('arm', 68)))
+ARM_DEG = float(CFG.get('arm', OPT.get('arm', 68)))
+if ARM_DEG != 0:
+    rotate_bone_world(bone('upper_arm.L'), 'Y', ARM_DEG)
+    rotate_bone_world(bone('upper_arm.R'), 'Y', -ARM_DEG)
     rotate_bone_world(bone('forearm.L'), 'Z', 12)
     rotate_bone_world(bone('forearm.R'), 'Z', -12)
 

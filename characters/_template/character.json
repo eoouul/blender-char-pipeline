@@ -1,0 +1,78 @@
+{
+  "name": "my_character",
+  "base": "base/Sendagaya_Shino.glb",
+  "reference": "ref/reference.webp",
+
+  "toon": {
+    "delete": ["AccessoryNeck"],
+    "arm": 0,
+    "shade_tint": [0.80, 0.82, 0.94],
+    "palette": {
+      "HAIR": ["#a9b0cc", "#d5dae9", "#eff1f8", "#ffffff"],
+      "Tops": ["#121216", "#1b1b22", "#272730", "#363642"],
+      "FaceEyeline": ["#3b2326", "#5a3330", "#73433c"],
+      "FaceEyelash": ["#3b2326", "#5a3330", "#73433c"],
+      "FaceBrow": ["#9d8f9c", "#b8acb6", "#cfc5cc"]
+    }
+  },
+
+  "face": {
+    "iris": {"dark": "#56608a", "mid": "#8893bd", "light": "#bfcaea", "pale": "#e3e9fb", "ring": "#2b3150", "pupil": "#3d4361"},
+    "expression": {"MTH_A": 0.3, "EYE_Joy": 0.2}
+  },
+
+  "outfit": {
+    "colors": {
+      "coat": ["#f7f7fb", "#c6c8dc"],
+      "lining": ["#5b5fcf", "#3c3a98"],
+      "lining_dark": ["#3f3f8e", "#2a2866"],
+      "trim": ["#d6b97f", "#8a6c46"],
+      "gem": ["#3f86ff", "#1336b4"],
+      "black": ["#26262e", "#141419"]
+    },
+    "garments": [
+      {"type": "open_coat", "params": {"length": 0.07, "gap": [46, 34], "off_shoulder": true, "flare": 0.05}},
+      {"type": "bell_sleeves", "params": {"radii": [0.070, 0.076, 0.092, 0.112], "cuff": 0.20, "gems": true}},
+      {"type": "hood_down", "params": {"depth": 0.34}},
+      {"type": "stand_collar"},
+      {"type": "brooch_bolo"},
+      {"type": "belt_chain", "params": {"chain": true}}
+    ],
+    "proportions": {"skirt_scale": 1.75, "hair_scale": 1.5}
+  },
+
+  "ai": {
+    "prompt": "masterpiece, best quality, very aesthetic, absurdres, 1girl, solo, full body, standing, white background, simple background, long hair, white hair, black shirt, high collar, black pleated skirt, long skirt, black belt, white coat, open coat, hood down, purple lining, gold trim, wide sleeves, anime coloring, clean lineart",
+    "view_prompts": {
+      "0": "looking at viewer, from front",
+      "45": "three quarter view",
+      "-45": "three quarter view",
+      "90": "from side, profile",
+      "-90": "from side, profile",
+      "180": "from behind, back view, hood"
+    },
+    "seed": 1,
+    "denoise": 0.6,
+    "cn_strength": 0.7,
+    "cn_end": 0.8,
+    "edge_strength": 0.5,
+    "ip_weight": 0.55
+  },
+
+  "project": ["Coat", "Sleeve.L", "Sleeve.R", "Hood", "Hair001", "Body"],
+
+  "parts": {
+    "split_objects": ["Body"],
+    "material_parts": []
+  },
+
+  "export": {
+    "subsurf": "auto",
+    "max_tris": 80000,
+    "join": false,
+    "max_texture": 2048,
+    "fbx": ["unity", "unreal"],
+    "gltf": true,
+    "vrm": true
+  }
+}
