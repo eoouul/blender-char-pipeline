@@ -449,8 +449,19 @@ push = inside & has & back & (hr < need)
 tuck = inside & has & ~back & (hr > need - 0.03)
 scale = np.where(push, need / np.maximum(hr, 1e-4), np.where(tuck, (need - 0.04) / np.maximum(hr, 1e-4), 1.0))
 new = hw.copy(); new[:, 0] = CX + (hw[:, 0] - CX) * scale; new[:, 1] = CY + (hw[:, 1] - CY) * scale
+# smooth the push over the hair mesh so whole strands move together instead of fanning out per vertex
+delta = new - hw
+ed = np.empty(len(hair.data.edges) * 2, np.int64); hair.data.edges.foreach_get('vertices', ed); ed = ed.reshape(-1, 2)
+deg = np.bincount(ed.ravel(), minlength=len(hw)).astype(float)
+for _ in range(30):
+    acc = np.zeros_like(delta)
+    np.add.at(acc, ed[:, 0], delta[ed[:, 1]]); np.add.at(acc, ed[:, 1], delta[ed[:, 0]])
+    avg = acc / np.maximum(deg, 1)[:, None]
+    # keep the required clearance (never shrink a push) while spreading it along the strand
+    mag_d = np.linalg.norm(delta, axis=1); mag_a = np.linalg.norm(avg, axis=1)
+    delta = np.where((mag_a > mag_d)[:, None], avg, 0.5 * (delta + avg) * (mag_d > 0)[:, None] + delta * (mag_d == 0)[:, None])
 inv = np.array(hair.matrix_world.inverted())[:3, :3]
-set_co(hair, mesh_co(hair) + (new - hw) @ inv.T)
+set_co(hair, mesh_co(hair) + delta @ inv.T)
 log(f'hair: {int(push.sum())} pushed over coat, {int(tuck.sum())} tucked')
 
 # ------------------------------------------------------------ 11. skin garments, parent accessories
