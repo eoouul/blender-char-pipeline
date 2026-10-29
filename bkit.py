@@ -23,9 +23,9 @@ def toon(name, base, shade, thr=0.12):
     ramp = nt.nodes.new('ShaderNodeValToRGB')
     emi = nt.nodes.new('ShaderNodeEmission')
     cr = ramp.color_ramp
-    cr.interpolation = 'CONSTANT'
-    cr.elements[0].position, cr.elements[0].color = 0.0, lin(shade)
-    cr.elements[1].position, cr.elements[1].color = thr, lin(base)
+    cr.interpolation = 'EASE'          # narrow soft terminator
+    cr.elements[0].position, cr.elements[0].color = max(thr - 0.03, 0.0), lin(shade)
+    cr.elements[1].position, cr.elements[1].color = thr + 0.03, lin(base)
     nt.links.new(dif.outputs[0], s2r.inputs[0])
     nt.links.new(s2r.outputs['Color'], ramp.inputs['Fac'])
     nt.links.new(ramp.outputs['Color'], emi.inputs['Color'])
@@ -64,9 +64,19 @@ def make_obj(name, V, F, mats, face_mats=None, smooth=True, subsurf=1, coll=None
 
 
 def add_outline(ob, mat, thickness=0.0016):
+    """Inverted-hull outline; each slot gets a copy of `mat` tinted to a darkened version of that slot's colour."""
     n = len(ob.data.materials)
-    for _ in range(n):
-        ob.data.materials.append(mat)
+    for src in list(ob.data.materials):
+        c = np.array(src.diffuse_color[:3]) if src else np.ones(3)
+        tint = tuple(np.round(np.clip(c * 0.28 + np.array([0.012, 0.010, 0.020]), 0, 1), 3))
+        name = f'{mat.name}.{"%.3f_%.3f_%.3f" % tint}'
+        m = bpy.data.materials.get(name)
+        if m is None:
+            m = mat.copy(); m.name = name
+            em = next((x for x in m.node_tree.nodes if x.type == 'EMISSION'), None)
+            if em is not None:
+                em.inputs['Color'].default_value = tint + (1,)
+        ob.data.materials.append(m)
     md = ob.modifiers.new('Outline', 'SOLIDIFY')
     md.thickness = thickness
     md.offset = 1

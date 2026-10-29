@@ -100,7 +100,7 @@ if MODE == 'render':
             if not m.node_tree:
                 continue
             for n in m.node_tree.nodes:
-                if n.type == 'VALTORGB' and n.color_ramp.interpolation == 'CONSTANT' and len(n.color_ramp.elements) == 2:
+                if n.type == 'VALTORGB' and len(n.color_ramp.elements) == 2 and n.inputs['Fac'].is_linked and n.inputs['Fac'].links[0].from_node.type == 'SHADERTORGB':
                     e0, e1 = n.color_ramp.elements
                     saved.append((e0, tuple(e0.color)))
                     e0.color = e1.color
@@ -281,7 +281,7 @@ def use_texture(ob, imgs):
         m = m.copy(); ob.data.materials[mi] = m
         nt = m.node_tree
         emi = next((n for n in nt.nodes if n.type == 'EMISSION'), None)
-        ramp = next((n for n in nt.nodes if n.type == 'VALTORGB' and n.color_ramp.interpolation == 'CONSTANT'), None)
+        ramp = next((n for n in nt.nodes if n.type == 'VALTORGB' and n.inputs['Fac'].is_linked and n.inputs['Fac'].links[0].from_node.type == 'SHADERTORGB'), None)
         if emi is None:
             continue
         tex = nt.nodes.new('ShaderNodeTexImage'); tex.image = img

@@ -184,9 +184,9 @@ def toonify(mat):
     s2r = nt.nodes.new('ShaderNodeShaderToRGB')
     ramp = nt.nodes.new('ShaderNodeValToRGB')
     cr = ramp.color_ramp
-    cr.interpolation = 'CONSTANT'
-    cr.elements[0].position, cr.elements[0].color = 0.0, (0, 0, 0, 1)
-    cr.elements[1].position, cr.elements[1].color = 0.12, (1, 1, 1, 1)
+    cr.interpolation = 'EASE'          # narrow soft terminator instead of a hard step
+    cr.elements[0].position, cr.elements[0].color = 0.09, (0, 0, 0, 1)
+    cr.elements[1].position, cr.elements[1].color = 0.15, (1, 1, 1, 1)
     shade = nt.nodes.new('ShaderNodeMix'); shade.data_type = 'RGBA'; shade.blend_type = 'MULTIPLY'
     shade.inputs[0].default_value = 1.0
     shade.inputs[7].default_value = SHADE_TINT + (1,)
@@ -286,14 +286,45 @@ n_tr = NONE.node_tree.nodes.new('ShaderNodeBsdfTransparent')
 NONE.node_tree.links.new(n_tr.outputs[0], n_out.inputs['Surface'])
 NONE.use_backface_culling = True
 
+def albedo_mean(mat):
+    """Rough average colour of a material's base texture (linear), for tinting its outline."""
+    tex = next((n for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE' and n.image), None) if mat and mat.node_tree else None
+    if tex is None:
+        return np.array(mat.diffuse_color[:3]) if mat else np.ones(3)
+    img = tex.image
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(-1, 4)[::97]
+    px = px[px[:, 3] > 0.5]
+    col = srgb_to_lin(px[:, :3]).mean(0) if len(px) else np.ones(3)
+    for key, stops in RECOLOR.items():          # recoloured parts: use the palette's middle tone
+        if key in mat.name:
+            col = np.array(hexlin(stops[len(stops) // 2])[:3])
+    return col
+
+
+OUTLINE_CACHE = {}
+
+
+def outline_for(mat):
+    if not (mat and mat.get('toon_opaque', False)):
+        return NONE
+    c = albedo_mean(mat)
+    tint = tuple(np.round(np.clip(c * 0.28 + np.array([0.012, 0.010, 0.020]), 0, 1), 3))  # darker, slightly cool
+    if tint not in OUTLINE_CACHE:
+        m = OL.copy(); m.name = f'Outline.{mat.name}'
+        next(n for n in m.node_tree.nodes if n.type == 'EMISSION').inputs['Color'].default_value = tint + (1,)
+        OUTLINE_CACHE[tint] = m
+    return OUTLINE_CACHE[tint]
+
+
 for ob in meshes:
     mats = list(ob.data.materials)
     if not mats:
         continue
     for m in mats:
-        ob.data.materials.append(OL if (m and m.get('toon_opaque', False)) else NONE)
+        ob.data.materials.append(outline_for(m))
     md = ob.modifiers.new('Outline', 'SOLIDIFY')
-    md.thickness = 0.0018
+    md.thickness = 0.0015
     md.offset = 1
     md.use_flip_normals = True
     md.use_rim = False
