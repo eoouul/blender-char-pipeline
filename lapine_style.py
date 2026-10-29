@@ -260,7 +260,7 @@ if hair is not None and HAIR_LEN > 1.0:
             cxs, cys = newP[m[near], 0].mean(), newP[m[near], 1].mean()
             newP[m[j], 0] += (cxs - newP[m[j], 0]) * taper[j]
             newP[m[j], 1] += (cys - newP[m[j], 1]) * taper[j]
-    WIDEN = float(OPT.get('widen', 1.45))
+    WIDEN = float(OPT.get('widen', 1.9))
     for c in card_ids:
         m = np.nonzero(below & (comp == c))[0]
         if len(m) < 4:
