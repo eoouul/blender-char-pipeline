@@ -21,9 +21,30 @@ python3 run_pipeline.py characters/<name>/character.json [--from <stage>] [--onl
 | ai     | `ai/comfy_client.py` | per view: img2img of the render, depth + canny ControlNet, IP-Adapter style from the reference -> `work/ai/view_<az>.png` |
 | bake   | `project_views.py bake` | rasterizes each material's UV triangles to texel world positions, projects into every AI view with a depth test and silhouette mask, weights by facing^3, dilates seams -> per-material textures in `character_textured.blend` |
 | pose   | `pose_render.py` | poses like the reference and renders side-by-side comparison + turnarounds |
+| export | `export_game.py` | `character_textured.blend` -> `work/export/`: engine-ready FBX (Unity + Unreal), GLB, VRM (if the VRM add-on is installed), albedo PNGs, `report.json`, `unity_toon_materials.json` |
 
 Shared helpers live in `bkit.py` (materials, sweeps, cloth, skinning, render helpers, `char_config()`).
 Per-character values come from the JSON config via the `CHAR_CONFIG` env var.
+
+## Game export
+
+`export_game.py <blend> <export_dir> [key=value ...]` undoes the EEVEE-only tricks so engines get plain data:
+
+- `Outline` solidifiers and their outline material slots are removed (outline width/colour go to `unity_toon_materials.json`).
+- Every other modifier except `Armature` is applied with shape keys preserved: garment `Thick` (lining kept), `FaceNormals`
+  (radial face normals become custom normals), `Subsurf` per the triangle budget.
+- Object transforms are applied, bone-parented accessories become skinned to their bone, bone weights are limited to 4.
+- Each material's lit colour (toon ramp forced to "lit") is baked with Cycles to `textures/<material>_albedo.png`
+  (alpha kept, MASK/BLEND detected); the shade colour is measured with the ramp forced to "shade". Materials are rewired
+  to Principled BSDF + albedo so FBX/glTF carry them; flat-colour materials keep a base-colour parameter.
+- `report.json`: triangles per object/total vs budget, bones, shape keys, materials, texture sizes, warnings.
+- `unity_toon_materials.json`: per material lilToon / UTS2 starting values (main texture/colour, shade colour,
+  half-lambert shade border converted from the ramp threshold under the scene's sun, outline width/colour).
+
+`"export"` config block (all optional): `subsurf` (`"auto"` keeps it while total tris <= `max_tris`, `0` drops, `n` = levels),
+`max_tris` (80000), `join` (false), `max_texture` (2048), `max_influences` (4), `fbx` (`["unity", "unreal"]`),
+`gltf`, `vrm`, `face_normals`, `save_blend` (true). The Unity FBX bakes the axis conversion (no -90 X root rotation) and
+unit scale; the Unreal FBX keeps FBX units and names the armature `Armature` so UE does not add a root bone.
 
 ## Conventions
 
