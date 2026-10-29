@@ -1,7 +1,7 @@
 # Turn an imported VRM/glTF base into an anime toon render setup:
 #   toon materials (keeps textures), radial face normals, inverted-hull outlines, relaxed A-pose.
 # Run: blender -b --factory-startup --python toonify_base.py -- <model.glb> <out_dir> [hide=a,b] [recolor=<preset>]
-import bpy, math, os, sys, time
+import bpy, math, os, re, sys, time
 import numpy as np
 from mathutils import Vector, Matrix
 
@@ -10,38 +10,19 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
 OPT = dict(a.split('=', 1) for a in argv[2:] if '=' in a)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bkit import char_config, render_engine
+from bkit import char_config, render_engine, arm_drop
 CFG = char_config().get('toon', {})
 HIDE = set(filter(None, OPT.get('hide', '').split(',')))
 os.makedirs(os.path.join(OUT, 'renders'), exist_ok=True)
 
-def glb_json(path):
-    import json, struct
-    with open(path, 'rb') as f:
-        f.read(12)
-        ln, _ = struct.unpack('<II', f.read(8))
-        return json.loads(f.read(ln))
-
+import base_import, rig_map
+FULL_CFG = char_config()
+ROOT = os.path.dirname(os.path.abspath(__file__))
+log = lambda m: print(f'[toon] {m}')
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-if SRC.lower().endswith('.fbx'):
-    bpy.ops.import_scene.fbx(filepath=SRC)
-else:
-    bpy.ops.import_scene.gltf(filepath=SRC)
+arm, meshes, RIG = base_import.import_base(SRC, FULL_CFG, ROOT, log=log, hide_names=HIDE)
 scene = bpy.context.scene
-# VRM 0.x faces glTF -Z, which lands facing +Y in Blender: turn it around to face -Y.
-if SRC.lower().endswith(('.glb', '.vrm')) and 'VRM' in glb_json(SRC).get('extensionsUsed', []):
-    for ob in scene.objects:
-        if ob.parent is None:
-            ob.matrix_world = Matrix.Rotation(math.pi, 4, 'Z') @ ob.matrix_world
-    bpy.context.view_layer.update()
-    print('[toon] VRM0 model rotated to face -Y')
-
-for ob in list(scene.objects):
-    if ob.name in HIDE or (ob.type == 'MESH' and ob.name == 'Icosphere'):
-        bpy.data.objects.remove(ob)
-arm = next(o for o in scene.objects if o.type == 'ARMATURE')
-meshes = [o for o in scene.objects if o.type == 'MESH']
 
 # delete=<substr,...>: drop faces whose material name contains any substring (e.g. a bow to replace)
 DELETE = CFG.get('delete') or [k for k in OPT.get('delete', '').split(',') if k]
@@ -57,21 +38,9 @@ if DELETE:
         bm.to_mesh(ob.data); bm.free()
         print(f'[toon] deleted {len(faces)} faces from {ob.name}')
 
-# ------------------------------------------------------------ bone lookup (VRoid / Seed-san / generic)
-ALIASES = {
-    'head': ['J_Bip_C_Head', 'head 1', 'head', 'Head', '頭', 'Bip001_Head', 'Bip001 Head'],
-    'upper_arm.L': ['J_Bip_L_UpperArm', 'upper_arm.L', 'LeftUpperArm', '腕.L'],
-    'upper_arm.R': ['J_Bip_R_UpperArm', 'upper_arm.R', 'RightUpperArm', '腕.R'],
-    'forearm.L': ['J_Bip_L_LowerArm', 'forearm.L', 'LeftLowerArm', 'ひじ.L'],
-    'forearm.R': ['J_Bip_R_LowerArm', 'forearm.R', 'RightLowerArm', 'ひじ.R'],
-}
 
-
-def bone(key):
-    for n in ALIASES[key]:
-        if n in arm.pose.bones:
-            return arm.pose.bones[n]
-    raise KeyError(key)
+def bone(role):
+    return arm.pose.bones[RIG.bone(role)]
 
 
 # ------------------------------------------------------------ toon materials
@@ -94,6 +63,28 @@ RECOLOR_PRESETS['ref'] = {
     'FaceBrow': ['#9d8f9c', '#b8acb6', '#cfc5cc'],
 }
 RECOLOR = CFG.get('palette') or RECOLOR_PRESETS.get(OPT.get('recolor', ''), {})
+# palette keys: a material-name substring (VRoid 'HAIR', 'Tops'), 'material:<regex>' or 'object:<regex>' (every mesh
+# using the material has a matching name), e.g. {"object:(?i)^hair": [...], "material:(?i)skirt|pants": [...]}
+MAT_USERS = {}
+for _o in [o for o in scene.objects if o.type == 'MESH']:
+    for _m in _o.data.materials:
+        if _m:
+            MAT_USERS.setdefault(_m.name, []).append(_o.name)
+
+
+def palette_for(mat):
+    import re
+    for key, stops in RECOLOR.items():
+        if key.startswith('material:'):
+            hit = re.search(key[9:], mat.name)
+        elif key.startswith('object:'):
+            users = MAT_USERS.get(mat.name, [])     # every mesh using the material must match
+            hit = bool(users) and all(re.search(key[7:], n) for n in users)
+        else:
+            hit = key in mat.name
+        if hit:
+            return key, stops
+    return None, None
 
 
 def srgb_to_lin(c):
@@ -195,11 +186,10 @@ def toonify(mat):
     if tex:
         # keep any factor/tint nodes between the texture and the shader (VRoid tints grey lash/brow maps)
         base_sock = color_in.links[0].from_socket if color_in.is_linked else tex.outputs['Color']
-        for key, stops in RECOLOR.items():
-            if key in mat.name:
-                base_sock = recolor(nt, tex, stops)
-                print(f'[toon] recolor {mat.name} -> {key}')
-                break
+        key, stops = palette_for(mat)
+        if key is not None:
+            base_sock = recolor(nt, tex, stops)
+            print(f'[toon] recolor {mat.name} -> {key}')
     else:
         rgb = nt.nodes.new('ShaderNodeRGB')
         rgb.outputs[0].default_value = color_in.default_value
@@ -223,7 +213,8 @@ def toonify(mat):
         shader = mix.outputs[0]
     L(shader, out.inputs['Surface'])
     # VRoid cutout-alpha maps everything, so only the layered face/eye decals skip the outline shell
-    mat['toon_opaque'] = not any(k in mat.name for k in ('_EYE', '_FACE', 'Eye', 'Brow', 'Lash'))
+    mat['toon_opaque'] = not any(k in mat.name for k in ('_EYE', '_FACE', 'Eye', 'Brow', 'Lash')) and \
+        not any(re.search(k, mat.name) for k in CFG.get('no_outline', []))
     return True
 
 
@@ -234,7 +225,7 @@ for m in bpy.data.materials:
 # ------------------------------------------------------------ face: radial normals from a point inside the skull
 hb = bone('head')
 head_pos = arm.matrix_world @ hb.bone.head_local
-FACE_CENTER = head_pos + Vector((0, 0.01, 0.075))
+FACE_CENTER = head_pos + Vector(CFG.get('face_center', (0, 0.01, 0.075)))
 emp = bpy.data.objects.new('FaceNormalCenter', None)
 scene.collection.objects.link(emp)
 emp.location = FACE_CENTER
@@ -243,11 +234,10 @@ emp.parent_type = 'BONE'
 emp.parent_bone = hb.name
 emp.matrix_world = Matrix.Translation(FACE_CENTER)
 
-skin_names = None
+SKIN_RE = re.compile((FULL_CFG.get('import') or {}).get('skin_materials') or base_import.SKIN_MATERIALS)
 for ob in meshes:
     me = ob.data
-    skin_idx = [i for i, m in enumerate(me.materials)
-                if m and (skin_names and m.name in skin_names or (not skin_names and ('body' in m.name.lower() or 'skin' in m.name.lower() or 'face' in m.name.lower())))]
+    skin_idx = [i for i, m in enumerate(me.materials) if m and SKIN_RE.search(m.name)]
     if not skin_idx:
         continue
     co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
@@ -297,9 +287,9 @@ def albedo_mean(mat):
     px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(-1, 4)[::97]
     px = px[px[:, 3] > 0.5]
     col = srgb_to_lin(px[:, :3]).mean(0) if len(px) else np.ones(3)
-    for key, stops in RECOLOR.items():          # recoloured parts: use the palette's middle tone
-        if key in mat.name:
-            col = np.array(hexlin(stops[len(stops) // 2])[:3])
+    key, stops = palette_for(mat)               # recoloured parts: use the palette's middle tone
+    if key is not None:
+        col = np.array(hexlin(stops[len(stops) // 2])[:3])
     return col
 
 
@@ -343,10 +333,9 @@ def rotate_bone_world(pb, axis, deg):
 
 ARM_DEG = float(CFG.get('arm', OPT.get('arm', 68)))
 if ARM_DEG != 0:
-    rotate_bone_world(bone('upper_arm.L'), 'Y', ARM_DEG)
-    rotate_bone_world(bone('upper_arm.R'), 'Y', -ARM_DEG)
-    rotate_bone_world(bone('forearm.L'), 'Z', 12)
-    rotate_bone_world(bone('forearm.R'), 'Z', -12)
+    for side, sx in (('L', 1), ('R', -1)):          # lower to ARM_DEG below horizontal, from a T- or A-pose base
+        rotate_bone_world(bone(f'upper_arm.{side}'), 'Y', sx * (ARM_DEG - arm_drop(arm, RIG, side)))
+        rotate_bone_world(bone(f'lower_arm.{side}'), 'Z', sx * 12)
 
 # ------------------------------------------------------------ light / camera / render
 sun_d = bpy.data.lights.new('Sun', 'SUN'); sun_d.energy = 3.0; sun_d.angle = math.radians(1.5)

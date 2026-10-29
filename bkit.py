@@ -366,3 +366,59 @@ VROID_FCL = ['ALL_Angry', 'ALL_Fun', 'ALL_Joy', 'ALL_Sorrow', 'ALL_Surprised', '
              'MTH_Angry', 'MTH_Neutral', 'MTH_Fun', 'MTH_Joy', 'MTH_Sorrow', 'MTH_Surprised', 'MTH_A', 'MTH_I',
              'MTH_U', 'MTH_E', 'MTH_O', 'HA_Fung1', 'HA_Fung1_Low', 'HA_Fung1_Up', 'HA_Fung2', 'HA_Fung2_Low',
              'HA_Fung2_Up', 'EyeExtra_On']
+
+
+def arm_drop(arm, rig, side):
+    """Degrees the upper arm already hangs below horizontal (~45 for an A-pose base). T-pose bases (within 10 deg
+    of horizontal, VRoid's arms slope ~3 deg) count as exactly 0, so they get the configured rotation unchanged."""
+    pb = arm.pose.bones
+    mw = arm.matrix_world
+    h = mw @ pb[rig.bone(f'upper_arm.{side}')].head
+    t = mw @ pb[rig.bone(f'lower_arm.{side}')].head
+    d = t - h
+    ang = math.degrees(math.atan2(-d.z, math.hypot(d.x, d.y)))
+    return 0.0 if abs(ang) < 10 else ang
+
+
+def rig(arm):
+    """Bone-role map of the armature (rig_map.get with this character's import.bones overrides)."""
+    import rig_map
+    return rig_map.get(arm, char_config())
+
+
+def apply_armature(ob, arm, amod):
+    """Apply an Armature modifier, keeping shape keys (Blender refuses modifier_apply on shape-keyed meshes):
+    linear-blend skinning of the basis and every key with the current pose, as the modifier does."""
+    if not ob.data.shape_keys:
+        with bpy.context.temp_override(object=ob, active_object=ob, selected_objects=[ob]):
+            bpy.ops.object.modifier_apply(modifier=amod.name)
+        return
+    me = ob.data
+    n = len(me.vertices)
+    om = np.array(ob.matrix_world); om_i = np.linalg.inv(om)
+    aw = np.array(arm.matrix_world); aw_i = np.linalg.inv(aw)
+    deform = {b.name for b in arm.data.bones if b.use_deform}
+    mats, idx = [], {}
+    for g in ob.vertex_groups:
+        if g.name in deform:
+            pb = arm.pose.bones[g.name]
+            M = om_i @ aw @ np.array(pb.matrix) @ np.linalg.inv(np.array(pb.bone.matrix_local)) @ aw_i @ om
+            idx[g.index] = len(mats); mats.append(M)
+    W = np.zeros((n, max(len(mats), 1)))
+    for v in me.vertices:
+        for g in v.groups:
+            j = idx.get(g.group)
+            if j is not None:
+                W[v.index, j] = g.weight
+    tot = W.sum(1)
+    Ms = np.array(mats) if mats else np.zeros((1, 4, 4))
+    for kb in me.shape_keys.key_blocks:
+        co = np.empty(n * 3); kb.data.foreach_get('co', co); co = co.reshape(-1, 3)
+        h = np.concatenate([co, np.ones((n, 1))], 1)
+        out = np.einsum('vb,bij,vj->vi', W, Ms, h)[:, :3]
+        out = np.where(tot[:, None] > 1e-4, out / np.maximum(tot, 1e-9)[:, None], co)
+        kb.data.foreach_set('co', out.ravel())
+    ref = np.empty(n * 3); me.shape_keys.reference_key.data.foreach_get('co', ref)
+    me.vertices.foreach_set('co', ref)
+    me.update()
+    ob.modifiers.remove(amod)
