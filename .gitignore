@@ -19,3 +19,8 @@ __pycache__/
 # comparisons against extracted third-party assets stay local
 study/
 ai/robe/
+# purchased/downloaded avatar packages: licence forbids redistributing unmodified data
+base/Lapine/
+characters/lapine/basebody/
+characters/lapine/style/
+characters/lapine/preview/

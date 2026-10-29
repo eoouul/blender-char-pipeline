@@ -1,0 +1,251 @@
+# Restyle Lapine toward the silver_coat reference: long silver hair, blue-grey eyes, white coat with violet accents,
+# black dress/shirt, no bunny ears, A-pose. Two-tone toon preview using the package's Color + ShadowColor textures.
+# Run: blender -b --factory-startup --python lapine_style.py -- <fbx> <tex_dir> <out_dir> [hair_len=3.0] [arm=60]
+import bpy, math, os, re, sys
+import numpy as np
+from mathutils import Vector, Matrix
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bkit import shoot, save_sheet, lin
+
+a = sys.argv[sys.argv.index("--") + 1:]
+FBX, TEX, OUT = a[0], a[1], a[2]
+OPT = dict(x.split('=', 1) for x in a[3:] if '=' in x)
+HAIR_LEN = float(OPT.get('hair_len', 3.0))
+ARM = float(OPT.get('arm', 60))
+HIDE = r'Outline|FakeShadow|BathTowel|Heel|Transparent|Ear_Mesh|Collar_Mesh'
+os.makedirs(OUT, exist_ok=True)
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.fbx(filepath=FBX)
+scene = bpy.context.scene
+arm = next(o for o in scene.objects if o.type == 'ARMATURE')
+for o in list(scene.objects):
+    if o.type == 'MESH' and re.search(HIDE, o.name):
+        bpy.data.objects.remove(o)
+meshes = [o for o in scene.objects if o.type == 'MESH']
+
+
+# ---------------------------------------------------------------- colour helpers (display-space numpy)
+def to_srgb(c):
+    return np.where(c > 0.0031308, 1.055 * np.power(np.clip(c, 0, None), 1 / 2.4) - 0.055, c * 12.92)
+
+
+def to_lin(c):
+    return np.where(c > 0.04045, np.power((c + 0.055) / 1.055, 2.4), c / 12.92)
+
+
+def rgb2hsv(rgb):
+    mx, mn = rgb.max(-1), rgb.min(-1)
+    d = mx - mn + 1e-6
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    h = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) / 6
+    s = np.where(mx > 1e-4, (mx - mn) / (mx + 1e-6), 0)
+    return h, s, mx
+
+
+def hsv2rgb(h, s, v):
+    i = np.floor(h * 6).astype(int) % 6
+    f = h * 6 - np.floor(h * 6)
+    p, q, t = v * (1 - s), v * (1 - s * f), v * (1 - s * (1 - f))
+    out = np.zeros(h.shape + (3,), np.float32)
+    for k, (r, g, b) in enumerate([(v, t, p), (q, v, p), (p, v, t), (p, q, v), (t, p, v), (v, p, q)]):
+        m = i == k
+        out[m, 0], out[m, 1], out[m, 2] = r[m], g[m], b[m]
+    return out
+
+
+def recolor_image(img, fn):
+    w, h = img.size
+    px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(h, w, 4)
+    srgb = px[..., :3].copy()                 # byte images expose display (sRGB) values directly
+    hh, ss, vv = rgb2hsv(srgb)
+    lum = srgb @ np.array([0.299, 0.587, 0.114])
+    new = fn(srgb, hh, ss, vv, lum)
+    out = bpy.data.images.new(img.name + '_re', w, h, alpha=True)
+    out.pixels.foreach_set(np.concatenate([np.clip(new, 0, 1), px[..., 3:]], -1).astype(np.float32).ravel())
+    out.pack()
+    return out
+
+
+def full(x, v):
+    return np.full_like(x, v)
+
+
+def hair_fn(srgb, h, s, v, lum):          # khaki -> silver, keep value structure, cool tint
+    lo, hi = np.percentile(lum, 2), np.percentile(lum, 98)
+    t = np.clip((lum - lo) / (hi - lo + 1e-6), 0, 1)
+    return hsv2rgb(full(h, 0.63), full(s, 0.07), 0.62 + 0.38 * t)
+
+
+def eye_fn(srgb, h, s, v, lum):           # yellow/olive irises -> blue-grey, leave skin, lines, whites alone
+    iris = (h > 0.09) & (h < 0.28) & (s > 0.30)
+    return np.where(iris[..., None], hsv2rgb(full(h, 0.62), np.clip(s * 0.55, 0, 0.45), v), srgb)
+
+
+def coat_fn(srgb, h, s, v, lum):          # white cloth stays white; green/lime accents -> violet; red bits -> gold
+    green = (h > 0.17) & (h < 0.45) & (s > 0.35)
+    red = ((h > 0.93) | (h < 0.03)) & (s > 0.45)
+    out = np.where(green[..., None], hsv2rgb(full(h, 0.665), np.clip(s * 0.7, 0.35, 0.7), np.clip(v * 0.8, 0.3, 0.85)), srgb)
+    return np.where(red[..., None], hsv2rgb(full(h, 0.11), full(s, 0.45), np.clip(v * 1.05, 0, 0.9)), out)
+
+
+def dark_fn(srgb, h, s, v, lum):          # white dress -> black shirt/skirt with the painted detail kept
+    green = (h > 0.17) & (h < 0.45) & (s > 0.35)
+    dark = hsv2rgb(full(h, 0.66), full(s, 0.10), 0.07 + 0.22 * np.power(np.clip(lum, 0, 1), 1.4))
+    return np.where(green[..., None], hsv2rgb(full(h, 0.665), np.clip(s * 0.7, 0.35, 0.7), np.clip(v * 0.8, 0.3, 0.85)), dark)
+
+
+RECOLOR = {'Hair': hair_fn, 'Face': eye_fn, 'Eff': eye_fn, 'Cloth': coat_fn, 'Other': dark_fn, 'Bunny': dark_fn}
+img_cache = {}
+
+
+def img(name):
+    for p in (os.path.join(TEX, 'White', 'White_' + name + '.tga'), os.path.join(TEX, name + '.tga')):
+        if os.path.exists(p):
+            if p not in img_cache:
+                im = bpy.data.images.load(p)
+                kind = name.split('_')[0]
+                img_cache[p] = recolor_image(im, RECOLOR[kind]) if kind in RECOLOR and 'Skin' not in name else im
+            return img_cache[p]
+    return None
+
+
+def tex_for(mat_name):
+    base = re.sub(r'_(Outline.*|Emission)$', '', mat_name)
+    m = re.match(r'(Body|Bunny|Cloth|Face|Hair|Other|Eff)_M(?:_(Skin|Tights))?', base)
+    if not m:
+        return None, None
+    suf = f'_{m.group(2)}' if m.group(2) else ''
+    return img(f'{m.group(1)}_Tex_Color{suf}'), img(f'{m.group(1)}_Tex_ShadowColor{suf}')
+
+
+def toon(mat):
+    col, sh = tex_for(mat.name)
+    nt = mat.node_tree; nt.nodes.clear()
+    out = nt.nodes.new('ShaderNodeOutputMaterial')
+    if col is None:
+        tr = nt.nodes.new('ShaderNodeBsdfTransparent'); nt.links.new(tr.outputs[0], out.inputs['Surface']); return
+    L = nt.links.new
+    tc = nt.nodes.new('ShaderNodeTexImage'); tc.image = col
+    dif = nt.nodes.new('ShaderNodeBsdfDiffuse'); s2r = nt.nodes.new('ShaderNodeShaderToRGB')
+    ramp = nt.nodes.new('ShaderNodeValToRGB'); cr = ramp.color_ramp; cr.interpolation = 'EASE'
+    cr.elements[0].position, cr.elements[0].color = 0.10, (0, 0, 0, 1)
+    cr.elements[1].position, cr.elements[1].color = 0.16, (1, 1, 1, 1)
+    mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'
+    if sh is not None:
+        ts = nt.nodes.new('ShaderNodeTexImage'); ts.image = sh; L(ts.outputs['Color'], mix.inputs[6])
+    else:
+        mul = nt.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1
+        mul.inputs[7].default_value = (0.8, 0.8, 0.9, 1); L(tc.outputs['Color'], mul.inputs[6]); L(mul.outputs[2], mix.inputs[6])
+    L(dif.outputs[0], s2r.inputs[0]); L(s2r.outputs['Color'], ramp.inputs['Fac'])
+    L(ramp.outputs['Color'], mix.inputs[0]); L(tc.outputs['Color'], mix.inputs[7])
+    emi = nt.nodes.new('ShaderNodeEmission'); L(mix.outputs[2], emi.inputs['Color'])
+    trn = nt.nodes.new('ShaderNodeBsdfTransparent'); ms = nt.nodes.new('ShaderNodeMixShader')
+    L(tc.outputs['Alpha'], ms.inputs[0]); L(trn.outputs[0], ms.inputs[1]); L(emi.outputs[0], ms.inputs[2])
+    L(ms.outputs[0], out.inputs['Surface'])
+
+
+for m in bpy.data.materials:
+    if m.node_tree:
+        toon(m)
+
+
+# ---------------------------------------------------------------- long hair: stretch the bob below the jaw, keep it off the body
+def world_co(o):
+    mw = np.array(o.matrix_world)
+    c = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', c)
+    return c.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3], mw
+
+
+def deformed(o):
+    saved = {m.name: m.show_viewport for m in o.modifiers}
+    for m in o.modifiers:
+        m.show_viewport = m.type == 'ARMATURE'
+    ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh()
+    c = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', c)
+    mw = np.array(ev.matrix_world); ev.to_mesh_clear()
+    for m in o.modifiers:
+        m.show_viewport = saved[m.name]
+    return c.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+
+
+hair = bpy.data.objects.get('Hair_Mesh')
+head = arm.matrix_world @ arm.pose.bones['Head'].head
+if hair is not None and HAIR_LEN > 1.0:
+    W, mw = world_co(hair)
+    P = deformed(hair)                       # rest-pose world positions (armature at rest = identity deformation)
+    torso = np.vstack([deformed(o) for o in meshes if o.name in ('UpperBody_Mesh', 'Jacket_Mesh', 'Sweater_Mesh', 'Dress_Mesh', 'Body_Mesh')])
+    torso = torso[np.abs(torso[:, 0] - head.x) < 0.22]   # T-pose arms must not count as torso
+    z_cut = head.z - 0.02                     # roughly the jaw line
+    below = P[:, 2] < z_cut
+    z_tip = head.z - HAIR_LEN * 0.18          # hair_len ~ how far below the head the tips reach (3.2 -> about waist)
+    k = (z_cut - z_tip) / max(z_cut - P[below, 2].min(), 1e-3)
+    newP = P.copy()
+    newP[below, 2] = z_cut - (z_cut - P[below, 2]) * k
+    # drape: hair falls in front of or behind the body (decided by where the strand starts), clearing the surface in Y
+    cx, cy = head.x, head.y
+    for i in np.nonzero(below)[0]:
+        x, y, z = newP[i]
+        band = torso[(np.abs(torso[:, 2] - z) < 0.015) & (np.abs(torso[:, 0] - x) < 0.02)]
+        if not len(band):
+            continue
+        behind = P[i, 1] > cy - 0.005            # +Y is the back
+        if behind:
+            newP[i, 1] = max(y, band[:, 1].max() + 0.012)
+        else:
+            newP[i, 1] = min(y, band[:, 1].min() - 0.012)
+    delta = newP - P
+    co = np.empty(len(hair.data.vertices) * 3); hair.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+    # rest-pose deformation is one affine map (mesh data may be cm/Y-up under a scaled armature): fit it, invert it
+    X = np.hstack([co, np.ones((len(co), 1))])
+    A, *_ = np.linalg.lstsq(X, P, rcond=None)          # P ~= X @ A
+    lin_part = A[:3, :]
+    inv = np.linalg.inv(lin_part)
+    co += delta @ inv
+    hair.data.vertices.foreach_set('co', co.ravel()); hair.data.update()
+    if hair.data.shape_keys:
+        for kb in hair.data.shape_keys.key_blocks:
+            kc = np.empty(len(hair.data.vertices) * 3); kb.data.foreach_get('co', kc); kc = kc.reshape(-1, 3)
+            kb.data.foreach_set('co', (kc + delta @ inv).ravel())
+    print(f'[style] hair lengthened x{HAIR_LEN}: {int(below.sum())} verts')
+
+# ---------------------------------------------------------------- A-pose
+def rot_world(name, axis, deg):
+    pb = arm.pose.bones.get(name)
+    if pb is None:
+        return
+    bpy.context.view_layer.update()
+    Mw = arm.matrix_world; h = Mw @ pb.head
+    R = Matrix.Translation(h) @ Matrix.Rotation(math.radians(deg), 4, axis) @ Matrix.Translation(-h)
+    pb.matrix = Mw.inverted() @ R @ Mw @ pb.matrix
+    bpy.context.view_layer.update()
+
+
+if ARM:
+    rot_world('L_UpperArm', 'Y', ARM)
+    rot_world('R_UpperArm', 'Y', -ARM)
+
+# ---------------------------------------------------------------- outlines, light, renders
+ol = bpy.data.materials.new('Outline'); ol.node_tree.nodes.clear()
+oo = ol.node_tree.nodes.new('ShaderNodeOutputMaterial'); oe = ol.node_tree.nodes.new('ShaderNodeEmission')
+oe.inputs['Color'].default_value = lin('#3a3340'); ol.node_tree.links.new(oe.outputs[0], oo.inputs['Surface']); ol.use_backface_culling = True
+for o in meshes:
+    if re.search(r'Eye|Eyebrow|Line_Mesh', o.name) or o.name not in bpy.data.objects:
+        continue
+    n = len(o.data.materials)
+    for _ in range(n):
+        o.data.materials.append(ol)
+    md = o.modifiers.new('Outline', 'SOLIDIFY'); md.thickness = 0.0012; md.offset = 1
+    md.use_flip_normals = True; md.use_rim = False; md.material_offset = n
+
+cam = bpy.data.objects.new('Cam', bpy.data.cameras.new('Cam')); scene.collection.objects.link(cam); scene.camera = cam
+sun = bpy.data.objects.new('Sun', bpy.data.lights.new('Sun', 'SUN')); scene.collection.objects.link(sun); sun.data.energy = 3
+sun.rotation_euler = Vector((0.4, 1.0, -0.55)).normalized().to_track_quat('-Z', 'Y').to_euler()
+scene.world = bpy.data.worlds.new('W')
+scene.render.engine = 'BLENDER_EEVEE'; scene.view_settings.view_transform = 'Standard'; scene.render.film_transparent = True
+head = arm.matrix_world @ arm.pose.bones['Head'].head
+H = head.z * 1.16; ctr = (0.0, head.y, H / 2 - 0.02)
+tiles = [shoot(os.path.join(OUT, f'style_{az}.png'), ctr, az, 3, H * 1.05, 420, 640) for az in (0, -35, 90, 180)]
+face_t = shoot(os.path.join(OUT, 'style_face.png'), (head.x, head.y, head.z + 0.06), -25, 3, 0.36, 640, 640)[:, 110:530]
+save_sheet([np.hstack(tiles + [face_t])], os.path.join(OUT, 'style_sheet.png'))
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'lapine_style.blend'))
+print('[style] done')
