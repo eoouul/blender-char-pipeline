@@ -9,7 +9,7 @@
     "shade_tint": [0.80, 0.82, 0.94],
     "palette": {
       "HAIR": ["#a9b0cc", "#d5dae9", "#eff1f8", "#ffffff"],
-      "Tops": ["#121216", "#1b1b22", "#272730", "#363642"],
+      "Tops": ["#0f0f13", "#16161c", "#1e1e25", "#2a2a33"],
       "FaceEyeline": ["#3b2326", "#5a3330", "#73433c"],
       "FaceEyelash": ["#3b2326", "#5a3330", "#73433c"],
       "FaceBrow": ["#9d8f9c", "#b8acb6", "#cfc5cc"]
