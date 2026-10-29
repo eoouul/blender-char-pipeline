@@ -45,7 +45,7 @@ def main():
     os.makedirs(work, exist_ok=True)
     base = os.path.join(ROOT, cfg['base'])
     ref = os.path.join(ROOT, cfg['reference'])
-    env = dict(os.environ, CHAR_CONFIG=cfg_path, WSLENV=os.environ.get('WSLENV', '') + ':CHAR_CONFIG/p')
+    env = dict(os.environ, CHAR_CONFIG=cfg_path, WSLENV=os.environ.get('WSLENV', '') + ':CHAR_CONFIG/p:PIPE_RENDER_ENGINE')
     W = lambda *p: win(os.path.join(work, *p))
 
     run = STAGES[STAGES.index(a.start):] if a.start else STAGES

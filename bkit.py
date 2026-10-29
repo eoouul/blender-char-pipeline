@@ -319,6 +319,29 @@ def save_sheet(rows, path):
     img.save()
 
 
+def render_engine(scene=None):
+    """Apply PIPE_RENDER_ENGINE (default BLENDER_EEVEE). BLENDER_WORKBENCH is for GPU-less check renders:
+    textured studio shading, backface culling (keeps inverted-hull outlines), emission colour as viewport colour."""
+    import os
+    scene = scene or bpy.context.scene
+    eng = os.environ.get('PIPE_RENDER_ENGINE', 'BLENDER_EEVEE')
+    scene.render.engine = eng
+    if eng == 'BLENDER_WORKBENCH':
+        sh = scene.display.shading
+        sh.light, sh.color_type, sh.show_backface_culling = 'STUDIO', 'TEXTURE', True
+        sh.show_cavity, sh.cavity_type = True, 'WORLD'
+        scene.display.render_aa = '8'
+        for m in bpy.data.materials:
+            if not m.node_tree:
+                continue
+            emi = next((n for n in m.node_tree.nodes if n.type == 'EMISSION' and not n.inputs['Color'].is_linked), None)
+            if emi is not None and 'Outline' in m.name:
+                m.diffuse_color = emi.inputs['Color'].default_value
+            elif m.name == 'NoOutline':
+                m.diffuse_color = (0.045, 0.035, 0.05, 1)
+    return eng
+
+
 def char_config():
     """Per-character settings (JSON) passed via the CHAR_CONFIG env var; {} when absent."""
     import json, os

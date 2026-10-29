@@ -107,11 +107,12 @@ def rebuild_details(sims):
     gold = bpy.data.materials.get('Gold'); gem = bpy.data.materials.get('Gem'); btn = bpy.data.materials.get('Button')
     outline = bpy.data.materials['Outline']
     redraped = {d.name[:-len('_posed')] for d in sims}
-    if redraped >= {'Coat', 'Sleeve.L', 'Sleeve.R', 'Hood'}:
-        for n in ('GoldTrim', 'CuffGems', 'CoatButton'):
-            if n in scene.objects:
-                scene.objects[n].hide_render = True
-    parts, gems = [], []
+    gridded = {o.name for o in scene.objects if 'grid' in o.keys() and not o.name.endswith('_posed')}
+    if redraped >= gridded:   # every trim was built on re-draped cloth: hide the skinned originals
+        for o in scene.objects:
+            if o.name in ('GoldTrim', 'CuffGems', 'CoatButton') or o.name.startswith('Trim_'):
+                o.hide_render = True
+    parts, gems, extra = [], [], {}
     for dup in sims:
         rows, cols = dup['grid']
         G = deformed_world_cloth(dup).reshape(rows, cols, 3)
@@ -136,6 +137,18 @@ def rebuild_details(sims):
                 p = ring[(k + dk) % cols]; n = (p - c) / np.linalg.norm(p - c)
                 gv, gf = ellipsoid((0, 0, 0), (0.006, 0.006, 0.012), nu=4, nv=2)
                 gems.append((gv + p + n * 0.006, gf))
+        elif 'trim_edges' in dup.keys():   # garment-library cloth records its trimmed edges (garments.Ctx.trim_recipe)
+            w, t = dup['trim_size']
+            down = lambda p: np.array([0, 0, -1.0])
+            paths = {'col0': (G[:, 0], out, False), 'col-1': (G[:, -1], out, False), 'row0': (G[0], out, False),
+                     'hem': (G[-1], down, False), 'ring-1': (G[-1], out, True)}
+            for e in dup['trim_edges']:
+                path, ref, closed = paths[e]
+                extra.setdefault(dup['trim_mat'], []).append(sweep(path, w, t, ref, M=8, closed_path=closed)[:3])
+    for mname, ps in extra.items():
+        mat = bpy.data.materials.get(mname)
+        if mat:
+            t = make_obj(f'Trim_{mname}_posed', *merge(ps)[:2], [mat]); add_outline(t, outline, 0.0012)
     if parts and gold:
         t = make_obj('GoldTrim_posed', *merge(parts)[:2], [gold]); add_outline(t, outline, 0.0012)
     if gems and gem:

@@ -10,7 +10,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, OUT = argv[0], argv[1]
 OPT = dict(a.split('=', 1) for a in argv[2:] if '=' in a)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bkit import char_config
+from bkit import char_config, render_engine
 CFG = char_config().get('toon', {})
 HIDE = set(filter(None, OPT.get('hide', '').split(',')))
 os.makedirs(os.path.join(OUT, 'renders'), exist_ok=True)
@@ -332,6 +332,7 @@ TW, TH = 480, 720
 scene.render.resolution_x, scene.render.resolution_y = TW, TH
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'base_toon.blend'))
+render_engine(scene)   # check renders only; the saved file keeps EEVEE
 
 top = max((o.matrix_world @ Vector(c)).z for o in meshes for c in o.bound_box)
 mid = top * 0.5
