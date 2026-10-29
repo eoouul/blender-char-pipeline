@@ -1,0 +1,18 @@
+# generated outputs
+work/
+preview/
+renders/
+textures/
+characters/*/work/
+ai/gen/
+ai/views/
+ai/controls/
+ai/test/
+*.blend
+*.blend1
+# extracted third-party game asset: reference study only, never redistribute
+refmodel/
+ref/tex/
+# misc
+__pycache__/
+*.pyc

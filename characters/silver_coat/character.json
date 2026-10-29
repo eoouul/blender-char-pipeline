@@ -1,0 +1,54 @@
+{
+  "name": "silver_coat",
+  "base": "base/Sendagaya_Shino.glb",
+  "reference": "ref/reference.webp",
+
+  "toon": {
+    "delete": ["AccessoryNeck", "HAIR_02"],
+    "arm": 0,
+    "shade_tint": [0.80, 0.82, 0.94],
+    "palette": {
+      "HAIR": ["#a9b0cc", "#d5dae9", "#eff1f8", "#ffffff"],
+      "Tops": ["#121216", "#1b1b22", "#272730", "#363642"],
+      "FaceEyeline": ["#3b2326", "#5a3330", "#73433c"],
+      "FaceEyelash": ["#3b2326", "#5a3330", "#73433c"],
+      "FaceBrow": ["#9d8f9c", "#b8acb6", "#cfc5cc"]
+    }
+  },
+
+  "face": {
+    "iris": {"dark": "#56608a", "mid": "#8893bd", "light": "#bfcaea", "pale": "#e3e9fb", "ring": "#2b3150", "pupil": "#3d4361"},
+    "expression": {"MTH_A": 0.42, "MTH_O": 0.18, "BRW_Sorrow": 0.35, "EYE_Surprised": 0.25}
+  },
+
+  "outfit": {
+    "colors": {
+      "coat": ["#f7f7fb", "#c6c8dc"],
+      "lining": ["#5b5fcf", "#3c3a98"],
+      "lining_dark": ["#3f3f8e", "#2a2866"],
+      "trim": ["#d6b97f", "#8a6c46"],
+      "gem": ["#3f86ff", "#1336b4"],
+      "black": ["#26262e", "#141419"]
+    }
+  },
+
+  "ai": {
+    "prompt": "masterpiece, best quality, very aesthetic, absurdres, 1girl, solo, full body, standing, white background, simple background, long hair, white hair, very long hair, straight hair, black shirt, high collar, black pleated skirt, long skirt, black belt, white coat, open coat, off shoulder, hood down, purple lining, gold trim, wide sleeves, sleeves past wrists, black socks, loafers, anime coloring, clean lineart",
+    "view_prompts": {
+      "0": "looking at viewer, from front, blunt bangs, grey eyes, blue gemstone brooch, chain",
+      "45": "three quarter view, blunt bangs, grey eyes, blue gemstone brooch",
+      "-45": "three quarter view, blunt bangs, grey eyes, blue gemstone brooch",
+      "90": "from side, profile",
+      "-90": "from side, profile",
+      "180": "from behind, back view, hood"
+    },
+    "seed": 7,
+    "denoise": 0.6,
+    "cn_strength": 0.7,
+    "cn_end": 0.8,
+    "edge_strength": 0.5,
+    "ip_weight": 0.55
+  },
+
+  "project": ["Coat", "Sleeve.L", "Sleeve.R", "Hood", "Hair001", "Body"]
+}
