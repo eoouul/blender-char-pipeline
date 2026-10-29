@@ -312,6 +312,71 @@ if hair is not None and HAIR_LEN > 1.0:
             kb.data.foreach_set('co', (kc + delta @ inv).ravel())
     print(f'[style] hair lengthened x{HAIR_LEN}: {int(below.sum())} verts')
 
+# ---------------------------------------------------------------- long coat: extend the cropped jacket's torso panels to below the knee
+def affine_inv(o, P):
+    co = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+    X = np.hstack([co, np.ones((len(co), 1))]); A, *_ = np.linalg.lstsq(X, P, rcond=None)
+    return co, np.linalg.inv(A[:3, :])
+
+
+jacket = bpy.data.objects.get('Jacket_Mesh')
+COAT_HEM = float(OPT.get('coat_hem', 0))          # world z of the coat hem (0 = keep the cropped jacket)
+if jacket is not None and COAT_HEM > 0:
+    J = deformed(jacket)
+    gn = {g.index: g.name for g in jacket.vertex_groups}
+    armw = np.array([sum(g.weight for g in v.groups if re.search(r'Arm|Hand|Shoulder|Elbow', gn[g.group])) for v in jacket.data.vertices])
+    # main panels = big connected pieces near the body axis (straps/strings and T-posed sleeves excluded)
+    ed = np.empty(len(jacket.data.edges) * 2, np.int64); jacket.data.edges.foreach_get('vertices', ed); ed = ed.reshape(-1, 2)
+    par = np.arange(len(J))
+    def jf(i):
+        while par[i] != i:
+            par[i] = par[par[i]]; i = par[i]
+        return i
+    for u, v in ed:
+        a_, b_ = jf(u), jf(v)
+        if a_ != b_:
+            par[a_] = b_
+    comp = np.array([jf(i) for i in range(len(J))])
+    sizes = np.bincount(comp, minlength=len(J))
+    torso_v = (sizes[comp] >= 150) & (np.abs(J[:, 0]) < 0.21)
+    z_hem0 = J[torso_v, 2].min()
+    z0 = z_hem0 + 0.20                                 # everything below this line is stretched
+    env_src = [deformed(o) for o in meshes if o.name in ('Dress_Mesh', 'Legs_Skin_Mesh', 'Sweater_Mesh', 'Belt_Mesh')]
+    # some pieces evaluate in raw FBX space (cm, Y-up, -Z forward): convert those to metres, Z-up, -Y forward
+    env_pts = np.vstack([e if np.abs(e).max() < 5 else np.stack([e[:, 0], e[:, 2], e[:, 1]], 1) * 0.01 for e in env_src])
+    cx, cy = 0.0, float(np.median(J[torso_v, 1]))
+    newJ = J.copy()
+    m = torso_v & (J[:, 2] < z0)
+    t = (z0 - J[m, 2]) / max(z0 - z_hem0, 1e-4)        # 0 at z0, 1 at the old hem
+    newJ[m, 2] = z0 - t * (z0 - COAT_HEM)
+    for i in np.nonzero(m)[0]:
+        x, y, z = newJ[i]
+        dx, dy = x - cx, y - cy
+        r = math.hypot(dx, dy) + 1e-6
+        ang = math.atan2(dy, dx)
+        band = env_pts[np.abs(env_pts[:, 2] - z) < 0.02]
+        need = 0.0
+        if len(band):
+            ba = np.arctan2(band[:, 1] - cy, band[:, 0] - cx)
+            near = np.abs((ba - ang + np.pi) % (2 * np.pi) - np.pi) < 0.25
+            if near.any():
+                need = np.hypot(band[near, 0] - cx, band[near, 1] - cy).max() + 0.025
+        tt = (z0 - z) / max(z0 - COAT_HEM, 1e-4)
+        target = max(r * (1 + 0.18 * tt), need)
+        newJ[i, 0], newJ[i, 1] = cx + dx / r * target, cy + dy / r * target
+    co, Minv = affine_inv(jacket, J)
+    jacket.data.vertices.foreach_set('co', (co + (newJ - J) @ Minv).ravel()); jacket.data.update()
+    if jacket.data.shape_keys:
+        for kb in jacket.data.shape_keys.key_blocks:
+            kc = np.empty(len(jacket.data.vertices) * 3); kb.data.foreach_get('co', kc)
+            kb.data.foreach_set('co', (kc.reshape(-1, 3) + (newJ - J) @ Minv).ravel())
+    chk = deformed(jacket)
+    print('[style] coat debug: torso verts', int(torso_v.sum()), 'below z0', int(m.sum()),
+          'z hist before', np.histogram(J[torso_v, 2], bins=6)[0].tolist(), np.histogram(J[torso_v, 2], bins=6)[1].round(2).tolist(),
+          'after <1.0:', int((chk[torso_v, 2] < 1.0).sum()), 'comp sizes', sorted(np.unique(sizes[comp[torso_v]]).tolist())[-6:])
+    print(f'[style] coat: hem {z_hem0:.3f} -> {COAT_HEM:.2f}, {int(m.sum())} verts, env {len(env_pts)} pts; '
+          f'after: z min {chk[:, 2].min():.3f}, max err {np.abs(chk - newJ).max():.4f}')
+
 # ---------------------------------------------------------------- inner hair layer: a darker, slightly shrunk copy
 # fills the gaps between strands (real anime hair models layer an inner volume under the outer clumps)
 if hair is not None and OPT.get('inner', '0') == '1':   # off: tried 10-30, darkened the whole hair (z-fight), gaps stayed
