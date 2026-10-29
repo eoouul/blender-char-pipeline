@@ -29,7 +29,15 @@
       "trim": ["#d6b97f", "#8a6c46"],
       "gem": ["#3f86ff", "#1336b4"],
       "black": ["#26262e", "#141419"]
-    }
+    },
+    "garments": [
+      {"type": "open_coat", "params": {"length": 0.07, "gap": [46, 34], "off_shoulder": true, "flare": 0.05}},
+      {"type": "bell_sleeves", "params": {"radii": [0.070, 0.076, 0.092, 0.112], "cuff": 0.20, "gems": true}},
+      {"type": "hood_down", "params": {"depth": 0.34}},
+      {"type": "stand_collar"},
+      {"type": "brooch_bolo"},
+      {"type": "belt_chain", "params": {"chain": true}}
+    ]
   },
 
   "ai": {

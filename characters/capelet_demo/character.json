@@ -1,0 +1,35 @@
+{
+  "name": "capelet_demo",
+  "note": "garment-library demo: same base as silver_coat, outfit built only from the new garments",
+  "base": "base/Sendagaya_Shino.glb",
+  "reference": "ref/reference.webp",
+
+  "toon": {
+    "delete": ["AccessoryNeck", "HAIR_02"],
+    "arm": 0,
+    "shade_tint": [0.80, 0.82, 0.94],
+    "palette": {
+      "HAIR": ["#a9b0cc", "#d5dae9", "#eff1f8", "#ffffff"],
+      "Tops": ["#121216", "#1b1b22", "#272730", "#363642"]
+    }
+  },
+
+  "outfit": {
+    "colors": {
+      "coat": ["#2c3550", "#1b2136"],
+      "lining": ["#b7344a", "#7a1f31"],
+      "trim": ["#d6b97f", "#8a6c46"],
+      "black": ["#26262e", "#141419"]
+    },
+    "garments": [
+      {"type": "long_skirt_overlay", "params": {"length": 0.78, "pleats": 28, "colors": {"skirt": ["#2c3550", "#1b2136"], "inner": ["#1b2136", "#10131f"]}, "hem_trim": true}},
+      {"type": "cape", "params": {"length": 0.17, "gap": 14}},
+      {"type": "stand_collar", "params": {"button": false}},
+      {"type": "ribbon_tie", "params": {"colors": {"ribbon": ["#c8344a", "#86192e"]}}},
+      {"type": "belt_chain", "params": {"chain": false}},
+      {"type": "thigh_highs", "params": {"top": 0.35, "colors": {"sock": ["#f2f2f6", "#b9bccc"], "band": ["#2c3550", "#1b2136"]}}}
+    ]
+  },
+
+  "project": ["Cape", "Skirt", "Hair001", "Body"]
+}

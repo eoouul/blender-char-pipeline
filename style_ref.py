@@ -5,7 +5,7 @@ import bpy, math, os, sys
 import numpy as np
 from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bkit import char_config, VROID_FCL
+from bkit import char_config, render_engine, VROID_FCL
 CFG = char_config().get('face', {})
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -102,6 +102,7 @@ for idx, w in EXPR.items():
         k.value = w
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'character_ref.blend'))
+render_engine(scene)
 
 # ------------------------------------------------------------ render matching the reference framing + compare
 ref = bpy.data.images.load(REF)
