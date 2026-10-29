@@ -54,6 +54,10 @@ def read_img(path, data=False):
 
 
 if MODE == 'render':
+    for o in objects_visible():
+        for m in o.modifiers:
+            if m.type == 'SUBSURF':
+                m.show_render = False
     top = max((o.matrix_world @ Vector(c)).z for o in objects_visible() for c in o.bound_box)
     scene.render.resolution_x, scene.render.resolution_y = W, H
     scene.render.film_transparent = True
@@ -89,6 +93,22 @@ if MODE == 'render':
         img2.pixels.foreach_set(np.dstack([flat, np.ones((H, W))]).astype(np.float32).ravel())
         img2.filepath_raw = os.path.join(VDIR, f'init_{az}.png'); img2.file_format = 'PNG'; img2.save()
         scene.view_layers[0].material_override = None
+        scene.view_settings.view_transform = 'Standard'
+        scene.render.image_settings.color_depth = '8'
+        saved = []
+        for m in bpy.data.materials:
+            if not m.node_tree:
+                continue
+            for n in m.node_tree.nodes:
+                if n.type == 'VALTORGB' and n.color_ramp.interpolation == 'CONSTANT' and len(n.color_ramp.elements) == 2:
+                    e0, e1 = n.color_ramp.elements
+                    saved.append((e0, tuple(e0.color)))
+                    e0.color = e1.color
+        outlines(False)
+        scene.render.filepath = os.path.join(VDIR, f'albedo_{az}.png'); bpy.ops.render.render(write_still=True)
+        for e0, col in saved:
+            e0.color = col
+        outlines(True)
     json.dump(cams, open(os.path.join(VDIR, 'cameras.json'), 'w'), indent=1)
     print('[proj] rendered', len(VIEWS), 'views')
     sys.exit(0)
@@ -96,6 +116,7 @@ if MODE == 'render':
 # ------------------------------------------------------------------ bake
 AIDIR, OUT_BLEND, NAMES = argv[3], argv[4], argv[5].split(',')
 TEX = int(os.environ.get('PROJ_TEX', '1024'))
+CONSIST = float(os.environ.get('PROJ_CONSIST', '0.45'))   # max colour distance before AI paint is distrusted
 cams = {int(k): v for k, v in json.load(open(os.path.join(VDIR, 'cameras.json'))).items()}
 views = []
 for az, c in cams.items():
@@ -105,6 +126,8 @@ for az, c in cams.items():
     dpx = read_img(os.path.join(VDIR, f'depthraw_{az}.png'), data=True)
     depth = np.where(dpx[..., 3] > 0.5, Z0 + dpx[..., 0] * (Z1 - Z0), np.inf)
     ai = read_img(ai_path)[..., :3]
+    init = read_img(os.path.join(VDIR, f'init_{az}.png'))[..., :3]
+    alb = read_img(os.path.join(VDIR, f'albedo_{az}.png'))[..., :3]
     if ai.shape[:2] != (c['h'], c['w']):
         raise SystemExit(f'size mismatch for {ai_path}: {ai.shape}')
     # silhouette / depth-discontinuity band: AI repaints draw outlines there, keep them off the texture
@@ -115,7 +138,7 @@ for az, c in cams.items():
     edge = jump.copy()
     for _ in range(3):
         edge |= np.roll(edge, 1, 0) | np.roll(edge, -1, 0) | np.roll(edge, 1, 1) | np.roll(edge, -1, 1)
-    views.append((az, {k: np.array(v) for k, v in c.items() if k in ('loc', 'right', 'up', 'fwd')} | {'wpp': c['wpp'], 'w': c['w'], 'h': c['h'], 'edge': edge}, depth, ai))
+    views.append((az, {k: np.array(v) for k, v in c.items() if k in ('loc', 'right', 'up', 'fwd')} | {'wpp': c['wpp'], 'w': c['w'], 'h': c['h'], 'edge': edge, 'init': init, 'alb': alb}, depth, ai))
 print('[proj] views with AI images:', [v[0] for v in views])
 for m in objects_visible():
     for md in m.modifiers:
@@ -208,6 +231,14 @@ def bake_object(ob):
             x0, y0 = fx.astype(int), fy.astype(int); dx, dy = fx - x0, fy - y0
             s = (ai[y0, x0] * ((1 - dx) * (1 - dy))[:, None] + ai[y0, x0 + 1] * (dx * (1 - dy))[:, None]
                  + ai[y0 + 1, x0] * ((1 - dx) * dy)[:, None] + ai[y0 + 1, x0 + 1] * (dx * dy)[:, None])
+            def samp(img):
+                return (img[y0, x0] * ((1 - dx) * (1 - dy))[:, None] + img[y0, x0 + 1] * (dx * (1 - dy))[:, None]
+                        + img[y0 + 1, x0] * ((1 - dx) * dy)[:, None] + img[y0 + 1, x0 + 1] * (dx * dy)[:, None])
+            s0, sa = samp(c['init']), samp(c['alb'])
+            # transfer only the painted detail: albedo * (AI / guide render), damped where the AI changed colour a lot
+            keep = np.clip(1 - np.linalg.norm(s - s0, axis=1) / CONSIST, 0, 1)[:, None]
+            ratio = np.clip(s / np.maximum(s0, 0.04), 0.55, 1.25)
+            s = np.clip(sa * (1 + keep * (ratio - 1)), 0, 1)
             col += s * w[:, None]; ws += w
         out = np.zeros((TEX, TEX, 3)); have = np.zeros((TEX, TEX), bool)
         ok = ws > 1e-4
@@ -215,7 +246,7 @@ def bake_object(ob):
         out[vidx[ok, 0], vidx[ok, 1]] = col[ok] / ws[ok, None]
         have[vidx[ok, 0], vidx[ok, 1]] = True
         # dilate painted texels into gaps/unseen areas (iterative neighbour average)
-        for _ in range(24):
+        for _ in range(160):
             if have.all():
                 break
             s = np.zeros_like(out); n = np.zeros((TEX, TEX))
@@ -224,6 +255,8 @@ def bake_object(ob):
                 n += np.roll(np.roll(have, dy_, 0), dx_, 1)
             grow = (~have) & (n > 0)
             out[grow] = s[grow] / n[grow, None]; have |= grow
+        if (~have).any() and have.any():
+            out[~have] = np.median(out[have], axis=0)        # never leave unseen texels black
         img = bpy.data.images.new(f'{ob.name}_{mi}_proj', TEX, TEX)
         img.pixels.foreach_set(np.dstack([out, np.ones((TEX, TEX))]).astype(np.float32).ravel())
         img.pack()
