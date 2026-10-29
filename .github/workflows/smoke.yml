@@ -43,6 +43,6 @@ jobs:
         with:
           name: smoke-output
           path: |
-            ${{ runner.temp }}/smoke/smoke_char/work/logs
-            ${{ runner.temp }}/smoke/smoke_char/work/renders
+            ${{ runner.temp }}/smoke/*/work/logs
+            ${{ runner.temp }}/smoke/*/work/renders
           if-no-files-found: ignore

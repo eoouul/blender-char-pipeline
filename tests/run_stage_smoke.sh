@@ -9,8 +9,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "== config tests (schema + validator)"
-python3 -m unittest -v tests/test_config.py
+echo "== config + rig tests (schema, validator, bone-role mapping)"
+python3 -m unittest -v tests/test_config.py tests/test_rig_map.py
 
 echo
 echo "== stage smoke test"

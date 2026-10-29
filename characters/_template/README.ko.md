@@ -22,11 +22,14 @@ JSON에는 주석을 쓸 수 없습니다. 메모를 남기고 싶으면 `"_메�
 | 키 | 예시 | 설명 |
 |---|---|---|
 | `name` | `"my_character"` | 캐릭터 이름 (참고용, 생략 가능). |
-| `base` | `"base/Sendagaya_Shino.glb"` | **베이스 모델** 경로 (저장소 폴더 기준). VRoid에서 내보낸 `.vrm` 또는 `.glb`, `.fbx` 를 `base/` 폴더에 넣고 그 경로를 적습니다. **필수.** |
+| `base` | `"base/Sendagaya_Shino.glb"` | **베이스 모델** 경로 (저장소 폴더 기준). VRoid에서 내보낸 `.vrm` / `.glb`, VRM 1.0 모델, BOOTH·VRChat 아바타의 `.fbx`, 또는 `.blend` 를 `base/` 폴더에 넣고 그 경로를 적습니다. **필수.** |
 | `reference` | `"ref/reference.webp"` | **참고 그림** 경로 (`.png` / `.jpg` / `.webp`). 그림체(AI 스타일), 비교 렌더에 쓰입니다. **필수.** |
 
-> 파이프라인은 VRoid 모델 구조(`Body`, `Face`, `Hair001` 오브젝트, `J_Bip_*` 뼈)를 기준으로 만들어졌습니다.
-> VRoid Studio 에서 만든 모델이 아니면 build 단계에서 실패할 수 있습니다.
+> VRoid 모델은 이 템플릿 그대로 쓰면 됩니다 (`Body`, `Face`, `Hair001` 오브젝트, `J_Bip_*` 뼈를 자동으로 알아봄).
+> **BOOTH 에서 산 VRChat 아바타(FBX)나 다른 모델**은 [`characters/_booth_template`](../_booth_template/README.ko.md) 을
+> 복사하세요. 그쪽의 `import` 블록이 크기(cm → m)·방향·몸/얼굴/머리 메시·텍스처·뼈 이름을 맞춰 줍니다.
+> 뼈 이름은 VRoid, Unity/VRChat(`Hips`, `LeftUpperArm`, `UpperArm.L`), Mixamo, MMD(`頭`, `首`, `腕`, `ひじ`, `足` …),
+> Bip001 을 자동으로 알아보고, 모르는 이름이면 뼈 구조와 위치로 찾습니다 (`rig_map.py`).
 
 ---
 
@@ -46,8 +49,15 @@ JSON에는 주석을 쓸 수 없습니다. 메모를 남기고 싶으면 `"_메�
 | `arm` | `0` | toon 미리보기에서 팔을 T포즈에서 내리는 각도(도). **0 권장** — build 단계가 직접 A포즈를 만듭니다. 생략하면 68. |
 | `shade_tint` | `[0.80, 0.82, 0.94]` | 그림자 쪽에 곱하는 색 (R, G, B 각각 0~1). 1에 가까울수록 그림자가 옅고, B를 높이면 푸른 그림자. |
 | `palette` | 아래 참고 | 원래 텍스처의 명암은 살리고 **색만 바꾸기**. |
+| `no_outline` | `["(?i)eye\|cheek"]` | 외곽선을 넣지 않을 재질 (정규식 목록). VRoid 눈·얼굴 장식은 자동. |
+| `face_center` | `[0, 0.01, 0.075]` | 얼굴 음영용 둥근 법선의 중심 (머리 관절에서의 거리, m). VRoid 기본값; 다른 모델은 눈 높이 + 1 cm 쯤으로. |
 
 `palette` 는 `"재질 이름 일부": [어두운색, ..., 밝은색]` 입니다. 색은 2개 이상, **어두운 것부터 밝은 것 순서**로 적습니다.
+키는 세 가지로 쓸 수 있습니다:
+
+- `"HAIR"` — 재질 이름에 이 글자가 들어가면 (VRoid 방식, 대소문자 구분)
+- `"material:(?i)skirt|pants"` — 재질 이름이 정규식에 맞으면
+- `"object:(?i)^hair"` — 그 재질을 쓰는 **모든** 메시의 이름이 정규식에 맞으면 (BOOTH 아바타처럼 메시가 나뉜 모델)
 
 ```json
 "palette": {
@@ -68,6 +78,14 @@ VRoid 재질 이름에 자주 쓰이는 글자: `HAIR`(머리), `Tops`(상의), 
 ### `iris` — 눈동자 색
 
 위에서 아래로 그라데이션으로 칠해집니다. 빠진 키는 기본값을 씁니다.
+**`iris` (또는 `iris_texture` / `iris_material`) 가 있을 때만** 다시 칠합니다. 없으면 원래 눈을 그대로 둡니다.
+
+| 키 | 예시 | 설명 |
+|---|---|---|
+| `iris_texture` | `"EyeIris"` | 다시 칠할 눈동자 **이미지 이름** (정규식). 기본 `EyeIris` (VRoid). |
+| `iris_material` | `"(?i)eye"` | 대신 이 재질의 첫 텍스처를 눈동자로 씀. |
+| `highlight_texture` / `highlight_material` | `"EyeHighlight"` | 눈 하이라이트 이미지 (없으면 건너뜀). |
+| `iris_layout` | `"auto"` | `pair` = 한 장에 두 눈(VRoid), `single` = 한 장에 눈 하나, `auto` = 투명도로 판단. |
 
 | 키 | 위치 |
 |---|---|
@@ -98,6 +116,20 @@ VRoid 재질 이름에 자주 쓰이는 글자: `HAIR`(머리), `Tops`(상의), 
 | 기타 | `EyeExtra_On` |
 
 > 같은 부위(예: `EYE_Close` 와 `EYE_Surprised`)를 둘 다 크게 주면 얼굴이 깨질 수 있습니다. 0.2~0.5 정도로 조금씩 섞으세요.
+
+### `shape_keys` — 셰이프키 이름으로 표정 (VRoid 가 아닌 모델)
+
+`"셰이프키 이름": 세기(0~1)`. 그 셰이프키가 있는 **모든 메시**에 적용됩니다. VRChat 아바타는 보통
+`vrc.v_aa`(아), `vrc.v_ih`, `vrc.v_ou`, `vrc.blink` 같은 이름, MMD 모델은 `あ`, `まばたき` 같은 이름입니다.
+이름은 Blender 의 셰이프키 목록이나 `work/logs/style.log` 에서 확인하세요 (없는 이름이면 경고가 남습니다).
+
+```json
+"shape_keys": {"vrc.v_aa": 0.35, "eye_smile": 0.25}
+```
+
+### `skin_material` — 볼터치를 칠할 얼굴 피부 재질
+
+정규식. 기본은 VRoid `Face_00_SKIN`, 없으면 볼 위치를 가장 많이 덮는 얼굴 메시의 재질을 자동으로 고릅니다.
 
 ---
 
@@ -165,6 +197,19 @@ VRoid 기본 옷 위에 **옷 라이브러리(`garments/`)** 의 옷을 입힙�
 |---|---|---|
 | `skirt_scale` | `1.75` | VRoid 기본 치마 길이를 몇 배로 늘릴지 (1 = 그대로) |
 | `hair_scale` | `1.5` | 어깨 아래 머리카락 길이를 몇 배로 늘릴지 (1 = 그대로) |
+| `skirt_material` | `"Bottoms"` | `skirt_scale` 이 늘릴 치마 재질 (정규식). VRoid 가 아닌 모델은 보통 두 배율 모두 1 로 두세요. |
+
+옷은 **몸 메시**(`import.body_mesh`, VRoid 는 `Body`)를 재서 맞춥니다. 뼈 이름은 상관없습니다.
+
+---
+
+## `polish` — 머리 결 / 볼터치 (polish 단계)
+
+| 키 | 기본값 | 설명 |
+|---|---|---|
+| `hair` | `true` | 머리 재질에 가는 결 + 천사의 고리 하이라이트 |
+| `blush` | `0.30` | 얼굴 피부 텍스처에 칠하는 볼터치 세기 (0 = 끄기) |
+| `cheek_offset` | `[0.045, 0.005]` | 볼터치 중심: 머리 관절에서 [옆, 위] 거리(m). VRoid 기본값; 다른 모델은 `face_sheet.png` 를 보고 조정 |
 
 ---
 
@@ -189,6 +234,7 @@ VRoid 기본 옷 위에 **옷 라이브러리(`garments/`)** 의 옷을 입힙�
 
 AI가 다시 그린 그림을 **텍스처로 입힐 오브젝트 이름 목록**입니다. 목록에 없는 오브젝트는 원래 색을 유지합니다.
 이름은 대소문자까지 정확해야 하고, **`outfit.garments` 에 그 옷이 있어야** 합니다 (예: `Cape` 는 `cape` 옷이 있을 때만).
+`import` 블록이 있는 설정(VRoid 가 아닌 모델)은 아래 표 밖의 이름(베이스의 메시 이름)도 쓸 수 있습니다.
 
 | 이름 | 무엇 |
 |---|---|
@@ -218,9 +264,13 @@ AI가 다시 그린 그림을 **텍스처로 입힐 오브젝트 이름 목록**
 |---|---|---|
 | `split_objects` | `["Body"]` | 여러 옷이 한 덩어리로 붙어 있는 오브젝트. **재질별로** 나눕니다 (기본 `["Body"]`). |
 | `material_parts` | `[["Onepiece", "Top"], ["Socks", "Legwear"]]` | 추가 규칙 `["재질 이름 일부(정규식)", "부품 이름"]`. 기본 규칙보다 먼저 적용됩니다. 부품 이름은 영문자로 시작, 영문/숫자/`_` 만. |
+| `object_parts` | `[["(?i)^kutsu", "Shoes"], ["(?i)ribbon", "Acc_{name}", "Accessory"]]` | 나누지 않는 메시(이미 따로 된 BOOTH 아바타의 메시 등)의 이름 규칙 `["오브젝트 이름 정규식", "부품 이름", (분류)]`. `{name}` 은 원래 이름으로 바뀝니다. 분류는 `Body`/`Face`/`Hair`/`Outfit`/`Accessory`/`Misc` (생략하면 이름 앞부분으로 판단). |
 
 기본 규칙: `_SKIN`→`Body`, `Tops`→`Top`, `Bottoms`→`Bottom`, `Shoes`→`Shoes`, `HairBack`→`Hair_Back`, `Accessory`→`Acc_Base`.
-규칙이 없는 부품은 `Misc_<이름>` 이 됩니다. 그런 부품이 보이면 `material_parts` 에 규칙을 추가하세요.
+따로 된 메시는 이름으로도 분류합니다: body/skin→`Body`, face/head→`Face`, hair→`Hair_…`, shoe/boot→`Shoes_…`,
+sock/stocking→`Legwear_…`, skirt/pants→`Bottom_…`, top/shirt/jacket/dress/cloth→`Top_…`, ribbon/glasses/hat/tail…→`Acc_…`.
+규칙이 없는 부품은 `Misc_<이름>` 이 됩니다. 그런 부품이 보이면 `material_parts` / `object_parts` 에 규칙을 추가하세요.
+ai/bake 단계를 건너뛰면 parts 는 `character_polished.blend` 를 씁니다.
 
 ---
 

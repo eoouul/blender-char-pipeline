@@ -12,6 +12,24 @@
     "^_": {}
   },
   "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "import"
+        ]
+      },
+      "else": {
+        "properties": {
+          "project": {
+            "items": {
+              "$ref": "#/$defs/projectObject"
+            }
+          }
+        }
+      }
+    }
+  ],
   "properties": {
     "name": {
       "type": "string",
@@ -24,10 +42,10 @@
     },
     "base": {
       "type": "string",
-      "pattern": "\\.(glb|vrm|fbx|GLB|VRM|FBX)$",
-      "x-error-ko": "베이스 모델은 .glb / .vrm / .fbx 파일이어야 합니다",
-      "x-error-en": "base model must be a .glb / .vrm / .fbx file",
-      "description": "Base model path relative to the repo root, e.g. base/Sendagaya_Shino.glb (VRoid VRM/GLB, or FBX). Read by the toon stage."
+      "pattern": "\\.(glb|vrm|fbx|blend|gltf|GLB|VRM|FBX|BLEND|GLTF)$",
+      "x-error-ko": "베이스 모델은 .glb / .vrm / .fbx / .blend / .gltf 파일이어야 합니다",
+      "x-error-en": "base model must be a .glb / .vrm / .fbx / .blend / .gltf file",
+      "description": "Base model path relative to the repo root: VRoid VRM/GLB, a VRM 1.0 / glTF model, a Unity FBX (BOOTH / VRChat avatar) or a .blend (see import.collection). Read by the toon stage."
     },
     "reference": {
       "type": "string",
@@ -35,6 +53,188 @@
       "x-error-ko": "참고 그림은 .png / .jpg / .webp 파일이어야 합니다",
       "x-error-en": "reference must be a .png / .jpg / .webp image",
       "description": "Reference illustration path relative to the repo root. Read by style, build, ai (IP-Adapter style) and pose."
+    },
+    "import": {
+      "type": "object",
+      "description": "base_import.py (toon stage): how the base file is brought into the pipeline's convention (metres, facing -Y, +Z up) and which meshes are the body / face / hair. Every key is optional; VRoid models need none.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "collection": {
+          "type": "string",
+          "minLength": 1,
+          "description": ".blend bases: append this collection (default: every mesh/armature object in the file)."
+        },
+        "armature": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Armature object that drives the character (default: the one with the most bones)."
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "const": "auto"
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          ],
+          "description": "\"auto\" (default): multiply by the power of ten that makes the model 0.5-3 m tall (centimetre FBX -> metres); or a fixed factor.",
+          "x-error-ko": "\"auto\" 또는 0보다 큰 숫자여야 합니다",
+          "x-error-en": "must be \"auto\" or a number > 0"
+        },
+        "forward": {
+          "enum": [
+            "auto",
+            "-Y",
+            "+Y",
+            "+X",
+            "-X"
+          ],
+          "description": "Direction the model faces after import; it is turned to face -Y. auto (default): VRM 0.x metadata, else the left/right bone names (the character's left must be +X)."
+        },
+        "delete": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "regex",
+            "minLength": 1
+          },
+          "description": "Object-name regexes (full match) deleted right after import (spare armatures, props, alternative outfits)."
+        },
+        "hide": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "regex",
+            "minLength": 1
+          },
+          "description": "Object-name regexes (full match) kept in the file but hidden from renders and the export."
+        },
+        "separate": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {
+              "format": "regex",
+              "minLength": 1
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "description": "Object name -> {material-name regex: new object name}: faces with matching materials move into their own mesh (a body and its default clothes in one mesh), so body_mesh can be the bare body and the clothes can be hidden or kept."
+        },
+        "body_mesh": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ],
+          "description": "Mesh(es) the outfit is measured on and fitted to. Point this at the nude body when the base has one, so existing clothes are ignored. Default: VRoid 'Body', else the tallest skinned mesh.",
+          "x-error-ko": "오브젝트 이름(또는 정규식) 하나 또는 그 목록이어야 합니다",
+          "x-error-en": "must be an object name (or regex) or a list of them"
+        },
+        "face_mesh": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ],
+          "description": "Mesh(es) with the facial shape keys / face skin (may be the body). Default: VRoid 'Face', else the mesh with the most shape keys.",
+          "x-error-ko": "오브젝트 이름(또는 정규식) 하나 또는 그 목록이어야 합니다",
+          "x-error-en": "must be an object name (or regex) or a list of them"
+        },
+        "hair_mesh": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ],
+          "description": "Hair mesh(es): stretched by proportions.hair_scale, pushed over coats/hoods, streak-shaded by polish. Default: VRoid 'Hair001', else meshes named like hair or using mostly hair materials.",
+          "x-error-ko": "오브젝트 이름(또는 정규식) 하나 또는 그 목록이어야 합니다",
+          "x-error-en": "must be an object name (or regex) or a list of them"
+        },
+        "hair_materials": {
+          "type": "string",
+          "format": "regex",
+          "minLength": 1,
+          "description": "Hair material-name regex (body vertices with these materials never count as torso; polish shades them). Default 'HAIR|(?i:hair)'."
+        },
+        "skin_materials": {
+          "type": "string",
+          "format": "regex",
+          "minLength": 1,
+          "description": "Skin material-name regex for the radial face normals and thigh_highs' leg skin. Default '(?i)body|skin|face' (face normals) / 'SKIN|Body' (thigh_highs)."
+        },
+        "texture_dir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Folder (repo-relative) searched by file name for textures the FBX references but did not embed (Unity 'Textures' folder)."
+        },
+        "textures": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "propertyNames": {
+            "format": "regex",
+            "minLength": 1
+          },
+          "description": "Material-name regex -> base colour texture (repo-relative) for FBX materials that came without one (lilToon / UTS materials live in Unity .mat files)."
+        },
+        "bones": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/boneRole"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Bone role -> bone name overrides when rig_map.py guesses wrong (roles: hips, spine, chest, upper_chest, neck, head, upper_arm.L, lower_arm.R, middle_tip.L, ...)."
+        },
+        "fbx_options": {
+          "type": "object",
+          "description": "Extra keyword arguments for Blender's FBX importer, e.g. {\"automatic_bone_orientation\": true}."
+        }
+      }
     },
     "toon": {
       "type": "object",
@@ -75,13 +275,36 @@
           "additionalProperties": {
             "$ref": "#/$defs/gradient"
           },
-          "description": "Recolour: material-name substring -> gradient of >=2 #RRGGBB stops, dark to light, mapped onto the texture's brightness."
+          "description": "Recolour: key -> gradient of >=2 #RRGGBB stops, dark to light, mapped onto the texture's brightness. Key = material-name substring (VRoid 'HAIR', 'Tops'), 'material:<regex>' or 'object:<regex>' (a mesh using the material has a matching name).",
+          "propertyNames": {
+            "minLength": 1
+          }
+        },
+        "no_outline": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "regex",
+            "minLength": 1
+          },
+          "description": "Material-name regexes that get no inverted-hull outline (besides VRoid's eye/face decals)."
+        },
+        "face_center": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -0.5,
+            "maximum": 0.5
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Radial face-normal centre as an offset (m) from the head joint. Default [0, 0.01, 0.075] (VRoid)."
         }
       }
     },
     "face": {
       "type": "object",
-      "description": "style_ref.py: painted iris colours and the facial expression.",
+      "description": "style_ref.py: painted iris colours (only when configured), expression by VRoid name or by shape-key name.",
       "additionalProperties": false,
       "patternProperties": {
         "^_": {}
@@ -90,7 +313,7 @@
         "iris": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Iris paint colours. Missing keys keep the built-in defaults.",
+          "description": "Iris paint colours. The iris is repainted only when this (or iris_texture / iris_material) is set and the texture exists. Missing keys keep the built-in defaults.",
           "properties": {
             "dark": {
               "$ref": "#/$defs/hexColor",
@@ -129,7 +352,58 @@
             "minimum": 0,
             "maximum": 1
           },
-          "description": "VRoid Fcl_* blend shape name (without the 'Fcl_' prefix) -> weight 0..1."
+          "description": "VRoid Fcl_* blend shape name (without the 'Fcl_' prefix) -> weight 0..1. For other bases use shape_keys."
+        },
+        "iris_texture": {
+          "type": "string",
+          "format": "regex",
+          "minLength": 1,
+          "description": "Image-name regex of the iris texture to repaint (default 'EyeIris', VRoid)."
+        },
+        "iris_material": {
+          "type": "string",
+          "format": "regex",
+          "minLength": 1,
+          "description": "Material-name regex whose first texture is the iris (instead of iris_texture)."
+        },
+        "highlight_texture": {
+          "type": "string",
+          "format": "regex",
+          "minLength": 1,
+          "description": "Image-name regex of the eye highlight texture (default 'EyeHighlight'); skipped when not found."
+        },
+        "highlight_material": {
+          "type": "string",
+          "format": "regex",
+          "minLength": 1,
+          "description": "Material-name regex whose first texture is the eye highlight."
+        },
+        "iris_layout": {
+          "enum": [
+            "auto",
+            "pair",
+            "single"
+          ],
+          "description": "pair: both irises side by side on a transparent atlas (VRoid); single: one iris filling the texture; auto (default) decides from the alpha."
+        },
+        "shape_keys": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "weight"
+          },
+          "description": "Any shape-key name -> weight 0..1, set on every mesh that has it (VRChat 'vrc.v_aa', 'vrc.blink', MMD 'あ', ...)."
+        },
+        "skin_material": {
+          "type": "string",
+          "format": "regex",
+          "minLength": 1,
+          "description": "Face skin material-name regex for the polish blush (default VRoid 'Face_00_SKIN', else the material covering the cheeks)."
         }
       }
     },
@@ -201,8 +475,45 @@
               "description": "Stretch factor for hair below the shoulders (1 = unchanged). Default 1.5.",
               "minimum": 0.2,
               "maximum": 5
+            },
+            "skirt_material": {
+              "type": "string",
+              "format": "regex",
+              "minLength": 1,
+              "description": "Material-name regex of the skirt that skirt_scale stretches (default 'Bottoms', VRoid). Set skirt_scale / hair_scale to 1 for bases that should keep their shape."
             }
           }
+        }
+      }
+    },
+    "polish": {
+      "type": "object",
+      "description": "polish.py: hair streaks / angel ring and cheek blush.",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^_": {}
+      },
+      "properties": {
+        "hair": {
+          "type": "boolean",
+          "description": "Strand streaks + angel ring on hair materials (default true)."
+        },
+        "blush": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Blush strength painted into the face skin texture (default 0.30, 0 = off)."
+        },
+        "cheek_offset": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -0.3,
+            "maximum": 0.3
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "[sideways, up] blush centre offset (m) from the head joint. Default [0.045, 0.005] (VRoid)."
         }
       }
     },
@@ -289,9 +600,10 @@
       "minItems": 1,
       "uniqueItems": true,
       "items": {
-        "$ref": "#/$defs/projectObject"
+        "type": "string",
+        "minLength": 1
       },
-      "description": "Objects whose textures are replaced by the projected AI paintings in the bake stage. Required when the bake stage runs."
+      "description": "Objects whose textures are replaced by the projected AI paintings in the bake stage. Required when the bake stage runs. Without an import block (VRoid base) the names are checked against the VRoid + garment objects."
     },
     "parts": {
       "type": "object",
@@ -308,7 +620,7 @@
             "minLength": 1
           },
           "uniqueItems": true,
-          "description": "Meshes that bundle several items and are split by material (default [\"Body\"])."
+          "description": "Meshes that bundle several items and are split by material (default [\"Body\"], VRoid). Bases that already ship separate meshes only list the bundled ones (or [])."
         },
         "material_parts": {
           "type": "array",
@@ -328,6 +640,41 @@
                 "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
                 "x-error-ko": "부품 이름은 영문자로 시작하고 영문/숫자/_ 만 쓸 수 있습니다",
                 "x-error-en": "part names start with a letter and use only letters, digits and _"
+              }
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "object_parts": {
+          "type": "array",
+          "description": "[object-name regex, part name] or [regex, part name, category] rules for unsplit meshes, checked before the generated-garment prefixes and the generic rules (body/face/hair/shoes/socks/bottom/top/acc by name). '{name}' in a part name is replaced by the object's name.",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 3,
+            "prefixItems": [
+              {
+                "type": "string",
+                "format": "regex",
+                "minLength": 1
+              },
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\{name\\}[A-Za-z0-9_]*)?$",
+                "x-error-ko": "부품 이름은 영문자로 시작하고 영문/숫자/_ 와 {name} 만 쓸 수 있습니다",
+                "x-error-en": "part names start with a letter and use only letters, digits, _ and {name}"
+              },
+              {
+                "enum": [
+                  "Body",
+                  "Face",
+                  "Hair",
+                  "Outfit",
+                  "Accessory",
+                  "Misc"
+                ]
               }
             ],
             "items": {
@@ -1369,6 +1716,55 @@
           "maximum": 500
         }
       }
+    },
+    "boneRole": {
+      "description": "Must match rig_map.ROLES (tests/test_config.py checks this).",
+      "enum": [
+        "hips",
+        "spine",
+        "chest",
+        "upper_chest",
+        "neck",
+        "head",
+        "eye.L",
+        "eye.R",
+        "shoulder.L",
+        "shoulder.R",
+        "upper_arm.L",
+        "upper_arm.R",
+        "lower_arm.L",
+        "lower_arm.R",
+        "hand.L",
+        "hand.R",
+        "upper_leg.L",
+        "upper_leg.R",
+        "lower_leg.L",
+        "lower_leg.R",
+        "foot.L",
+        "foot.R",
+        "toes.L",
+        "toes.R",
+        "thumb.L",
+        "thumb.R",
+        "index.L",
+        "index.R",
+        "middle.L",
+        "middle.R",
+        "ring.L",
+        "ring.R",
+        "little.L",
+        "little.R",
+        "thumb_tip.L",
+        "thumb_tip.R",
+        "index_tip.L",
+        "index_tip.R",
+        "middle_tip.L",
+        "middle_tip.R",
+        "ring_tip.L",
+        "ring_tip.R",
+        "little_tip.L",
+        "little_tip.R"
+      ]
     }
   }
 }

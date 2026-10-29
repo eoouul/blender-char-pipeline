@@ -1,0 +1,58 @@
+{
+  "name": "seed_test",
+  "note": "base-agnostic pipeline test: Seed-san (VRM 1.0, VRM Public License 1.0) with non-VRoid bone names (hips, chest, 'head 1', upper_arm.L, forearm.L, thigh.L ...) and mesh names (wear, head, hair). The tunic is separated from the body mesh and hidden so the outfit is fitted to the bare body.",
+  "base": "base/Seed-san.glb",
+  "reference": "ref/reference.webp",
+
+  "import": {
+    "delete": ["robo_arm"],
+    "separate": {"wear": {"huku_bake|wear_metal|armgear|backpack|robo_face|anim_logo|glass|green_emit": "SeedClothes"}},
+    "hide": ["SeedClothes"],
+    "body_mesh": "wear",
+    "face_mesh": "head",
+    "hair_mesh": ["hair", "hair_tail"],
+    "skin_materials": "(?i)body_bake"
+  },
+
+  "toon": {
+    "arm": 0,
+    "face_center": [0, 0.01, 0.10],
+    "palette": {
+      "object:^hair": ["#a9b0cc", "#d5dae9", "#eff1f8", "#ffffff"]
+    }
+  },
+
+  "face": {
+    "shape_keys": {"lip_a": 0.35, "eye_smile": 0.25}
+  },
+
+  "outfit": {
+    "garments": [
+      {"type": "long_skirt_overlay", "params": {"length": 0.75}},
+      {"type": "open_coat", "layer": 1, "params": {"length": 0.07, "gap": [46, 34], "flare": 0.05}},
+      {"type": "bell_sleeves", "layer": 1, "params": {"gems": true}},
+      {"type": "hood_down", "layer": 2},
+      {"type": "stand_collar"},
+      {"type": "brooch_bolo"},
+      {"type": "belt_chain", "params": {"chain": true}},
+      {"type": "thigh_highs", "params": {"top": 0.4}}
+    ],
+    "proportions": {"skirt_scale": 1, "hair_scale": 1}
+  },
+
+  "polish": {
+    "cheek_offset": [0.04, 0.03]
+  },
+
+  "project": ["wear", "hair", "Coat"],
+
+  "parts": {
+    "split_objects": [],
+    "object_parts": [["^wear$", "Body"], ["^head$", "Face"], ["^hair$", "Hair"], ["^hair_tail$", "Hair_Tail"]]
+  },
+
+  "export": {
+    "max_tris": 120000,
+    "fbx": ["unity"]
+  }
+}

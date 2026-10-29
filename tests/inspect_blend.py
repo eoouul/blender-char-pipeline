@@ -46,7 +46,7 @@ for ob in scene.objects:
     d = {'type': ob.type, 'parent': ob.parent.name if ob.parent else None,
          'parent_type': ob.parent_type, 'parent_bone': ob.parent_bone or None,
          'hide_render': ob.hide_render, 'collections': [c.name for c in ob.users_collection],
-         'props': {k: ob[k] for k in ('part', 'part_category') if k in ob},
+         'props': {k: ob[k] for k in ('part', 'part_category', 'pipe_roles') if k in ob},
          'modifiers': [{'name': m.name, 'type': m.type, 'object': getattr(getattr(m, 'object', None), 'name', None)}
                        for m in ob.modifiers]}
     if ob.type == 'MESH':
@@ -75,6 +75,7 @@ for ob in scene.objects:
         d['images'] = imgs
     if ob.type == 'ARMATURE':
         d['bones'] = [b.name for b in ob.data.bones]
+        d['rig_map'] = json.loads(ob['rig_map']) if 'rig_map' in ob.keys() else {}
     objs[ob.name] = d
 proj = {i.name: img_stats(i) for i in bpy.data.images if i.name.endswith('_proj')}
 json.dump({'engine': scene.render.engine, 'objects': objs, 'materials': [m.name for m in bpy.data.materials],

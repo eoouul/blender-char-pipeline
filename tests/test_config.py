@@ -8,6 +8,7 @@ import config_check as cc
 
 SCHEMA = cc.load_schema()
 TEMPLATE = os.path.join(ROOT, 'characters', '_template', 'character.json')
+BOOTH = os.path.join(ROOT, 'characters', '_booth_template', 'character.json')
 ALL = ['toon', 'style', 'build', 'polish', 'views', 'ai', 'bake', 'parts', 'pose', 'export']
 
 
@@ -28,10 +29,21 @@ class BundledConfigs(unittest.TestCase):
     def test_every_character_config_is_valid(self):
         paths = glob.glob(os.path.join(ROOT, 'characters', '*', 'character.json'))
         self.assertIn(TEMPLATE, paths)
+        self.assertIn(BOOTH, paths)
         for p in paths:
             with self.subTest(p):
                 cfg = cc.load_config(p)
-                cc.validate_file(p, [s for s in ALL if s != 'ai' or 'ai' in cfg])   # some demos skip the ai stage
+                stages = [s for s in ALL if s != 'ai' or 'ai' in cfg]   # some demos skip the ai stage
+                if p == BOOTH:      # its base file is the user's purchase: everything but the missing files must pass
+                    self.assertEqual(cc.schema_errors(cfg, SCHEMA), [])
+                    self.assertEqual([e for e in cc.pipeline_errors(cfg, stages) if 'file not found' not in e], [])
+                else:
+                    cc.validate_file(p, stages)
+
+    def test_bone_roles_match_rig_map(self):
+        sys.path.insert(0, ROOT)
+        import rig_map
+        self.assertEqual(SCHEMA['$defs']['boneRole']['enum'], rig_map.ROLES)
 
     def test_vroid_names_match_bkit(self):
         tree = ast.parse(read(os.path.join(ROOT, 'bkit.py')))
@@ -132,6 +144,20 @@ def BAD_CASES():
     mk(lambda c: c['export'].__setitem__('subsurf', 'high'))
     mk(lambda c: c['export'].__setitem__('fbx', ['godot']))
     mk(lambda c: c['export'].__setitem__('max_texture', 32))
+    mk(lambda c: c.__setitem__('import', {'forward': 'front'}))
+    mk(lambda c: c.__setitem__('import', {'scale': 0}))
+    mk(lambda c: c.__setitem__('import', {'bones': {'upperarm.L': 'Arm_L'}}))
+    mk(lambda c: c.__setitem__('import', {'delete': ['Hair(']}))
+    mk(lambda c: c.__setitem__('import', {'body_mesh': []}))
+    mk(lambda c: c.__setitem__('import', {'separate': {'Body': {}}}))
+    mk(lambda c: c.__setitem__('import', {'colection': 'Avatar'}))
+    mk(lambda c: c['face'].__setitem__('shape_keys', {'vrc.v_aa': 1.5}))
+    mk(lambda c: c['face'].__setitem__('iris_layout', 'both'))
+    mk(lambda c: c.__setitem__('polish', {'blush': 2}))
+    mk(lambda c: c.__setitem__('polish', {'cheek_offset': [0.1]}))
+    mk(lambda c: c['parts'].__setitem__('object_parts', [['^Body$', 'my body']]))
+    mk(lambda c: c['parts'].__setitem__('object_parts', [['^Body$', 'Body', 'Skin']]))
+    mk(lambda c: c['toon'].__setitem__('face_center', [0, 0.1]))
     return out
 
 
@@ -204,6 +230,29 @@ class Messages(unittest.TestCase):
         self.one(lambda c: c['export'].__setitem__('subsurf', 'high'), 'export.subsurf', '"auto"')
         self.one(lambda c: c['export'].__setitem__('fbx', ['godot']), 'export.fbx', 'unity')
         self.one(lambda c: c['export'].__setitem__('max_texture', 32), '>= 64')
+
+    def test_import_block(self):
+        self.one(lambda c: c.__setitem__('import', {'forward': 'front'}), 'import.forward', '-Y')
+        self.one(lambda c: c.__setitem__('import', {'scale': 0}), 'import.scale', '"auto"')
+        self.one(lambda c: c.__setitem__('import', {'bones': {'upperarm.L': 'Arm_L'}}), 'import.bones.upperarm.L',
+                 'did you mean: upper_arm.L')
+        self.one(lambda c: c.__setitem__('import', {'delete': ['Hair(']}), 'import.delete[0]', 'regular expression')
+        self.one(lambda c: c.__setitem__('import', {'colection': 'Avatar'}), 'import.colection', 'did you mean: collection')
+        self.one(lambda c: c.__setitem__('import', {'body_mesh': 3}), 'import.body_mesh', 'object name')
+
+    def test_project_names_free_with_import(self):
+        c = template(); c['project'] = ['MyCoatMesh']
+        self.assertTrue(errors(c))                       # VRoid base: only known object names
+        c['import'] = {}
+        self.assertEqual(errors(c), [])                  # other bases: any object name
+
+    def test_face_and_polish_keys(self):
+        self.one(lambda c: c['face'].__setitem__('shape_keys', {'vrc.v_aa': 1.5}), 'face.shape_keys.vrc.v_aa', '<= 1')
+        self.one(lambda c: c.__setitem__('polish', {'blush': 2}), 'polish.blush', '<= 1')
+        self.one(lambda c: c['parts'].__setitem__('object_parts', [['^Body$', 'my body']]), 'parts.object_parts[0][1]', '{name}')
+        c = template(); c['face']['shape_keys'] = {'vrc.v_aa': 0.4, 'あ': 0.2}; c['parts']['object_parts'] = [['(?i)hair', 'Hair_{name}']]
+        c['toon']['palette']['object:(?i)^hair'] = ['#000000', '#ffffff']
+        self.assertEqual(errors(c), [])
 
     def test_notes_allowed(self):
         c = template(); c['_note'] = 'memo'; c['toon']['_메모'] = 'x'

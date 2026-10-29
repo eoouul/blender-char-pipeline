@@ -4,7 +4,7 @@
   python3 config_check.py characters/<name>/character.json
 
 Implements the JSON Schema subset the schema uses ($ref, type, enum, pattern, min/max, items,
-properties, patternProperties, additionalProperties, required, propertyNames, uniqueItems) and adds
+properties, patternProperties, additionalProperties, required, propertyNames, uniqueItems, if/then/else) and adds
 pipeline checks a schema can't express (files exist, keys needed by the stages that will run).
 Every message is Korean + English so a non-programmer can fix the file.
 """
@@ -118,8 +118,10 @@ class _Validator:
                 return
         for b in s.get('allOf', []):
             self.check(v, b, path)
-        if 'if' in s and not self.sub(v, s['if'], path) and 'then' in s:
-            self.check(v, s['then'], path)
+        if 'if' in s:
+            branch = 'else' if self.sub(v, s['if'], path) else 'then'
+            if branch in s:
+                self.check(v, s[branch], path)
         if 'const' in s and v != s['const']:
             self.err(path, f"{json.dumps(s['const'], ensure_ascii=False)} 이어야 합니다", f"must be {json.dumps(s['const'])}")
         if 'enum' in s and v not in s['enum']:
@@ -139,6 +141,8 @@ class _Validator:
                 except re.error as e:
                     self.err(path, f"정규식(regex) 오류: {e} ('{v}')", f"invalid regular expression: {e} (got '{v}')")
         if _type_ok(v, 'number'):
+            if 'exclusiveMinimum' in s and v <= s['exclusiveMinimum']:
+                self.err(path, f"{s['exclusiveMinimum']} 보다 커야 합니다 (현재 {v})", f"must be > {s['exclusiveMinimum']} (got {v})")
             if 'minimum' in s and v < s['minimum']:
                 self.err(path, f"{s['minimum']} 이상이어야 합니다 (현재 {v})", f"must be >= {s['minimum']} (got {v})")
             if 'maximum' in s and v > s['maximum']:

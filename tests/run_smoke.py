@@ -2,8 +2,10 @@
 """Headless smoke test: run every pipeline stage on the bundled CC0 base (base/Sendagaya_Shino.glb)
 through run_pipeline.py with characters/_template/character.json, and assert outputs + invariants.
 A second, build-only pass uses characters/capelet_demo so every garment type in garments/ is built once.
+A third pass runs characters/seed_test (Seed-san: VRM 1.0, non-VRoid bone and mesh names, import block) through
+toon, style, build, polish, parts, pose and export to keep the pipeline base-agnostic.
 
-  BLENDER=/path/to/blender python3 tests/run_smoke.py [--work DIR] [--keep] [--from STAGE] [--no-garments]
+  BLENDER=/path/to/blender python3 tests/run_smoke.py [--work DIR] [--keep] [--from STAGE] [--no-garments] [--no-seed]
 
 Environment:
   BLENDER             Blender 5.x executable (default: `blender` on PATH)
@@ -17,14 +19,17 @@ import argparse, json, os, re, shutil, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from config_check import GARMENT_OBJECTS, DEFAULT_OUTFIT
+import rig_map
 
 TEMPLATE = os.path.join(ROOT, 'characters', '_template', 'character.json')
 EXTRA_GARMENTS = os.path.join(ROOT, 'characters', 'capelet_demo', 'character.json')
+SEED = os.path.join(ROOT, 'characters', 'seed_test', 'character.json')
+SEED_STAGES = ['toon', 'style', 'build', 'polish', 'parts', 'pose', 'export']
 STAGES = ['toon', 'style', 'build', 'polish', 'views', 'ai', 'bake', 'parts', 'pose', 'export']
 VIEWS = ['0', '45', '-45', '90', '-90', '180']
 # garments parented rigidly to a bone (None = depends on other garments); every other garment is skinned
-BONE_GARMENTS = {'stand_collar': 'J_Bip_C_Neck', 'brooch_bolo': 'J_Bip_C_UpperChest', 'belt_chain': 'J_Bip_C_Spine',
-                 'ribbon_tie': None}
+# (bone roles, resolved through the armature's rig map: VRoid J_Bip_C_Neck, Seed-san neck, ...)
+BONE_GARMENTS = {'stand_collar': 'neck', 'brooch_bolo': 'upper_chest', 'belt_chain': 'spine', 'ribbon_tie': None}
 # objects a garment only builds when a boolean param is on (default on)
 OPTIONAL = {'CoatButton': 'button', 'CuffGems': 'gems', 'CollarTrim': 'trim', 'CollarButton': 'button',
             'BoloCords': 'cords', 'Chain': 'chain'}
@@ -102,6 +107,14 @@ class Smoke:
         return ob
 
     @staticmethod
+    def role(info, role):
+        """Name of the first mesh the toon stage tagged with a role (VRoid files: Body / Face / Hair001)."""
+        tagged = [n for n, o in info['objects'].items() if role in str(o['props'].get('pipe_roles', '')).split(',')]
+        legacy = {'body': 'Body', 'face': 'Face', 'hair': 'Hair001'}[role]
+        need(tagged or legacy in info['objects'], f'no {role} mesh (pipe_roles tag or {legacy})')
+        return tagged[0] if tagged else legacy
+
+    @staticmethod
     def armature(info):
         arms = [n for n, o in info['objects'].items() if o['type'] == 'ARMATURE']
         need(len(arms) == 1, f'expected exactly one armature, found {arms}')
@@ -120,15 +133,21 @@ class Smoke:
         self.files('base_toon.blend', 'renders/base_contact.png')
         info = self.inspect('base_toon.blend')
         _, arm = self.armature(info)
-        need('J_Bip_C_Head' in arm['bones'], 'armature has no J_Bip_C_Head bone (not a VRoid rig?)')
-        for n in ('Body', 'Face', 'Hair001'):
-            self.mesh(info, n)
+        rm = arm.get('rig_map', {})
+        core = ['hips', 'spine', 'neck', 'head'] + [f'{r}.{s}' for r in ('upper_arm', 'lower_arm', 'hand', 'upper_leg',
+                                                                        'lower_leg', 'foot') for s in 'LR']
+        need(all(rm.get(r) in arm['bones'] for r in core), f'rig map incomplete: {rm}')
+        if 'import' not in self.cfg:
+            need(rm['head'] == 'J_Bip_C_Head', f'VRoid head bone mapped to {rm["head"]}')
+        body = self.role(info, 'body')
+        for r in ('body', 'face', 'hair'):
+            self.mesh(info, self.role(info, r))
         need('Icosphere' not in info['objects'], 'stray Icosphere not removed')
         need(any(m.startswith('Outline') for m in info['materials']), 'no Outline material')
         need(any(m['name'] == 'FaceNormals' for o in info['objects'].values() for m in o['modifiers']),
              'no FaceNormals modifier (radial face normals)')
-        need(any(m['name'] == 'Outline' and m['type'] == 'SOLIDIFY' for m in info['objects']['Body']['modifiers']),
-             'Body has no inverted-hull Outline modifier')
+        need(any(m['name'] == 'Outline' and m['type'] == 'SOLIDIFY' for m in info['objects'][body]['modifiers']),
+             f'{body} has no inverted-hull Outline modifier')
         for key in self.cfg.get('toon', {}).get('delete', []):
             left = {mat: n for o in info['objects'].values() for mat, n in o.get('faces_per_material', {}).items()
                     if key in mat and n > 0}
@@ -138,23 +157,30 @@ class Smoke:
 
     def check_style(self):
         self.files('character_ref.blend', 'renders/ref_compare.png')
-        keys = self.mesh(self.inspect('character_ref.blend'), 'Face').get('shape_keys', {})
-        for name, w in self.cfg.get('face', {}).get('expression', {}).items():
+        info = self.inspect('character_ref.blend')
+        keys = self.mesh(info, self.role(info, 'face')).get('shape_keys', {})
+        face = self.cfg.get('face', {})
+        for name, w in face.get('expression', {}).items():
             k = f'target_{self.fcl.index(name)}'
             need(k in keys, f'expression {name}: shape key {k} missing')
             need(abs(keys[k] - w) < 1e-3, f'expression {name}: {k}={keys[k]} expected {w}')
-        return f"{len(self.cfg.get('face', {}).get('expression', {}))} expression keys set"
+        for name, w in face.get('shape_keys', {}).items():
+            hit = [n for n, o in info['objects'].items() if name in o.get('shape_keys', {})]
+            need(hit, f'face.shape_keys {name!r}: no mesh has it')
+            need(all(abs(info['objects'][n]['shape_keys'][name] - w) < 1e-3 for n in hit), f'shape key {name!r} not set to {w}')
+        return f"{len(face.get('expression', {})) + len(face.get('shape_keys', {}))} expression keys set"
 
     def check_build(self):
         self.files('game/character_game.blend', 'game/renders/rest_turnaround.png', 'game/renders/pose_compare.png')
         info = self.inspect('game/character_game.blend')
         arm_name, arm = self.armature(info)
+        rig = rig_map.RigMap(arm.get('rig_map', {}))
         skinned = bone_parented = 0
         for name, gtype in self.expected_objects():
             ob = self.mesh(info, name)
             need(ob['parent'] == arm_name, f'{name} ({gtype}): parent {ob["parent"]} != armature')
             if gtype in BONE_GARMENTS:
-                want = BONE_GARMENTS[gtype]
+                want = rig.opt(BONE_GARMENTS[gtype]) if BONE_GARMENTS[gtype] else None
                 need(ob['parent_type'] == 'BONE' and ob['parent_bone'] in arm['bones'] and ob['parent_bone'] == (want or ob['parent_bone']),
                      f'{name} ({gtype}): expected bone parent {want or "<any bone>"}, got {ob["parent_type"]}:{ob["parent_bone"]}')
                 bone_parented += 1
@@ -168,7 +194,8 @@ class Smoke:
         for t in trims:                       # merged trims are skinned too
             ob = self.mesh(info, t)
             need(ob['weighted_fraction'] >= 0.99, f'{t}: only {ob["weighted_fraction"]:.1%} of vertices weighted')
-        need(any(m['type'] == 'ARMATURE' for m in info['objects']['Body']['modifiers']), 'Body lost its Armature modifier')
+        body = self.role(info, 'body')
+        need(any(m['type'] == 'ARMATURE' for m in info['objects'][body]['modifiers']), f'{body} lost its Armature modifier')
         leftovers = [n for n in info['objects'] if n.startswith('Proxy') or n.endswith('_Col')]
         need(not leftovers, f'collision helpers not cleaned up: {leftovers}')
         self.visible('game/renders/rest_0.png')
@@ -177,7 +204,8 @@ class Smoke:
 
     def check_polish(self):
         self.files('game/character_polished.blend', 'game/renders/face_sheet.png')
-        self.mesh(self.inspect('game/character_polished.blend'), 'Body')
+        info = self.inspect('game/character_polished.blend')
+        self.mesh(info, self.role(info, 'body'))
         self.visible('game/renders/face_0.png')
         return ''
 
@@ -296,6 +324,7 @@ def main():
     ap.add_argument('--keep', action='store_true', help='keep the work folder even when everything passes')
     ap.add_argument('--from', dest='start', choices=STAGES, help='resume in an existing --work folder')
     ap.add_argument('--no-garments', action='store_true', help='skip the extra garment-library build pass')
+    ap.add_argument('--no-seed', action='store_true', help='skip the non-VRoid (Seed-san) pass')
     a = ap.parse_args()
     blender = os.environ.get('BLENDER') or shutil.which('blender')
     if not blender or not (os.path.isfile(blender) or shutil.which(blender)):
@@ -312,6 +341,10 @@ def main():
         # every garment type not in the template, built once (toon -> style -> build only)
         g = Smoke(blender, work_root, EXTRA_GARMENTS, 'smoke_garments')
         plan += [(g, st, f'{st} (capelet_demo)') for st in ('toon', 'style', 'build')]
+    if not a.no_seed:
+        # a non-VRoid base: other bone names, separate meshes, import block (parts runs on the polished model)
+        sd = Smoke(blender, work_root, SEED, 'smoke_seed')
+        plan += [(sd, st, f'{st} (seed_test)') for st in SEED_STAGES]
     results, failed, built = [], set(), []
     for sm, st, label in plan:
         if sm in failed:

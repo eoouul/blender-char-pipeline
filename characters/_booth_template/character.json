@@ -1,0 +1,83 @@
+{
+  "name": "my_booth_avatar",
+  "_note": "Template for a purchased BOOTH / VRChat avatar (Unity FBX, lilToon / UTS materials, Unity humanoid bones). Copy this folder, put the avatar under base/<name>/, then fix the names below: see README.ko.md next to this file. Check with: python3 run_pipeline.py characters/<name>/character.json --check",
+  "base": "base/my_avatar/my_avatar.fbx",
+  "reference": "ref/reference.webp",
+
+  "import": {
+    "scale": "auto",
+    "forward": "auto",
+    "delete": ["(?i)armature\\.001", "(?i).*_old"],
+    "hide": ["(?i)^(tops|skirt|socks|shoes)$"],
+    "body_mesh": "Body",
+    "face_mesh": "Body",
+    "hair_mesh": ["(?i)^hair.*"],
+    "hair_materials": "(?i)hair",
+    "skin_materials": "(?i)body|skin|face",
+    "texture_dir": "base/my_avatar/Texture",
+    "textures": {
+      "(?i)^body": "base/my_avatar/Texture/body.png",
+      "(?i)^face": "base/my_avatar/Texture/face.png",
+      "(?i)^hair": "base/my_avatar/Texture/hair.png"
+    },
+    "bones": {},
+    "fbx_options": {"automatic_bone_orientation": false}
+  },
+
+  "toon": {
+    "arm": 0,
+    "shade_tint": [0.80, 0.82, 0.94],
+    "no_outline": ["(?i)eye|cheek|tear|highlight|blush"],
+    "face_center": [0, 0.01, 0.075],
+    "palette": {
+      "object:(?i)^hair": ["#a9b0cc", "#d5dae9", "#eff1f8", "#ffffff"]
+    }
+  },
+
+  "face": {
+    "shape_keys": {"vrc.v_aa": 0.3, "vrc.blink": 0.0}
+  },
+
+  "outfit": {
+    "colors": {
+      "coat": ["#f7f7fb", "#c6c8dc"],
+      "lining": ["#5b5fcf", "#3c3a98"],
+      "trim": ["#d6b97f", "#8a6c46"],
+      "black": ["#26262e", "#141419"]
+    },
+    "garments": [
+      {"type": "long_skirt_overlay", "params": {"length": 0.75}},
+      {"type": "open_coat", "layer": 1, "params": {"length": 0.07, "gap": [46, 34], "flare": 0.05}},
+      {"type": "bell_sleeves", "layer": 1},
+      {"type": "hood_down", "layer": 2},
+      {"type": "stand_collar"},
+      {"type": "brooch_bolo"},
+      {"type": "belt_chain", "params": {"chain": true}}
+    ],
+    "proportions": {"skirt_scale": 1, "hair_scale": 1}
+  },
+
+  "polish": {
+    "hair": true,
+    "blush": 0.25,
+    "cheek_offset": [0.045, 0.03]
+  },
+
+  "project": ["Coat", "Sleeve.L", "Sleeve.R", "Hood"],
+
+  "parts": {
+    "split_objects": [],
+    "object_parts": [["(?i)^body$", "Body"], ["(?i)^face$", "Face"], ["(?i)^hair", "Hair_{name}"]],
+    "material_parts": []
+  },
+
+  "export": {
+    "subsurf": 0,
+    "max_tris": 150000,
+    "join": false,
+    "max_texture": 2048,
+    "fbx": ["unity"],
+    "gltf": true,
+    "vrm": false
+  }
+}
