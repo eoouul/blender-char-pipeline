@@ -30,7 +30,7 @@ MATERIAL_PARTS = [
 OBJECT_PARTS = [
     ('Coat', 'Outer_Coat', 'Outfit'), ('Sleeve.L', 'Outer_Sleeve_L', 'Outfit'), ('Sleeve.R', 'Outer_Sleeve_R', 'Outfit'),
     ('Hood', 'Outer_Hood', 'Outfit'), ('GoldTrim', 'Outer_Trim', 'Outfit'), ('CoatButton', 'Outer_Button', 'Outfit'),
-    ('Cape', 'Outer_Cape', 'Outfit'), ('LongSkirt', 'Bottom_Overlay', 'Outfit'), ('ThighHighs', 'Legwear', 'Outfit'),
+    ('Cape', 'Outer_Cape', 'Outfit'), ('LongSkirt', 'Bottom_Overlay', 'Outfit'), ('Skirt', 'Bottom_Overlay', 'Outfit'), ('ThighHighs', 'Legwear', 'Outfit'),
     ('StandCollar', 'Top_Collar', 'Outfit'), ('CollarTrim', 'Top_Collar_Trim', 'Outfit'), ('CollarButton', 'Top_Collar_Button', 'Outfit'),
     ('BroochFrame', 'Acc_Brooch', 'Accessory'), ('BroochGem', 'Acc_Brooch_Gem', 'Accessory'),
     ('BroochShine', 'Acc_Brooch_Shine', 'Accessory'), ('BroochBase', 'Acc_Brooch', 'Accessory'), ('BoloCords', 'Acc_Bolo', 'Accessory'), ('CuffGems', 'Acc_CuffGems', 'Accessory'),

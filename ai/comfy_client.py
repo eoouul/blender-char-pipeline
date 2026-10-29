@@ -46,6 +46,10 @@ def workflow(a, seed, control_name, style_name, init_name=None):
             'strength': a.cn_strength, 'start_percent': 0.0, 'end_percent': a.cn_end, 'vae': ['ckpt', 2]}},
     }
     cond = ['apply', 0], ['apply', 1]
+    if not control_name:
+        for k in ('cimg', 'cn', 'cnt', 'apply'):
+            wf.pop(k)
+        cond = ['pos', 0], ['neg', 0]
     if a.init:
         wf['iimg'] = {'class_type': 'LoadImage', 'inputs': {'image': init_name}}
     if a.edges:
@@ -76,7 +80,7 @@ def workflow(a, seed, control_name, style_name, init_name=None):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--control', required=True)
+    p.add_argument('--control', help='depth guide; omit for plain text-to-image')
     p.add_argument('--style')
     p.add_argument('--out', required=True)
     p.add_argument('--prompt', required=True)
@@ -101,7 +105,7 @@ def main():
     p.add_argument('--name', help='output file name (single seed)')
     a = p.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    cname = stage(a.control)
+    cname = stage(a.control) if a.control else None
     sname = stage(a.style) if a.style else None
     iname = stage(a.init) if a.init else None
     for seed in [int(s) for s in a.seeds.split(',')]:
