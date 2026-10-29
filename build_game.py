@@ -306,16 +306,16 @@ def coat_r(z, th):
 
 
 HR, HC = 16, 56
-hth = np.linspace(np.radians(50), 2 * np.pi - np.radians(50), HC)
-depth = 0.45 + 0.55 * np.sin(hth / 2) ** 2
+hth = np.linspace(np.radians(38), 2 * np.pi - np.radians(38), HC)
+depth = 0.55 + 0.45 * np.sin(hth / 2) ** 2
 HV = np.zeros((HR, HC, 3))
 for i in range(HR):
     f = i / (HR - 1)
-    z = nz + 0.015 - 0.06 * (1 + np.cos(hth)) / 2 - f * 0.30 * depth
-    r_rim = neck_r + 0.055
+    z = nz + 0.02 - 0.05 * (1 + np.cos(hth)) / 2 - f * 0.34 * depth
+    r_rim = neck_r + 0.075
     r_back = np.maximum(env_at(ENV_T, z, hth) + 0.045, coat_r(z, hth) + 0.025)
     w = np.clip(f * 3, 0, 1)
-    r = r_rim * (1 - w) + np.maximum(r_back, r_rim) * w + 0.05 * np.sin(np.pi * f) * depth
+    r = r_rim * (1 - w) + np.maximum(r_back, r_rim) * w + 0.08 * np.sin(np.pi * f) * depth
     HV[i] = np.stack([neck[0] + r * np.sin(hth), neck[1] - r * np.cos(hth), z], 1)
 hfm = [0 if (f[0] // HC) < 2 else 1 for f in grid_faces(HR, HC)]
 hood = make_obj('Hood', HV.reshape(-1, 3), grid_faces(HR, HC), [M['lining'], M['coat'], M['lining'], M['lining'], M['gold'], M['gold']],
@@ -431,7 +431,7 @@ for o in (belt, buckle):
 log('accessories done')
 
 # ------------------------------------------------------------ 10. hair vs coat (rest pose)
-cw = mesh_co(coat)
+cw = np.vstack([mesh_co(coat), mesh_co(hood)])     # hair falls over both the coat and the fallen hood
 zb_edges = np.linspace(cw[:, 2].min(), cw[:, 2].max(), 41)
 rmax = np.zeros((40, NA))
 rr, tt = polar(cw)
