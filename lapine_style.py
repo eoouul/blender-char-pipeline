@@ -372,6 +372,28 @@ if hair is not None and VOL > 0:
             kb.data.foreach_set('co', (kc.reshape(-1, 3) + d).ravel())
     print(f'[style] crown volume +{VOL:.0%}')
 
+# ---------------------------------------------------------------- blunt bangs: trim the front fringe so it ends just above the eyes
+if hair is not None and OPT.get('blunt', '1') == '1':
+    Hb = deformed(hair)
+    hc = np.array(arm.matrix_world @ arm.pose.bones['Head'].head)
+    eye_b = arm.pose.bones.get('LeftEye') or arm.pose.bones.get('Head')
+    eye_z = (arm.matrix_world @ eye_b.head).z
+    cut = eye_z + float(OPT.get('bang_gap', 0.012))
+    rel = Hb - hc
+    front = (rel[:, 1] < -0.045) & (np.abs(rel[:, 0]) < 0.075)        # the fringe in front of the face
+    below = front & (Hb[:, 2] < cut)
+    newB = Hb.copy()
+    newB[below, 2] = cut - (cut - Hb[below, 2]) * 0.08                 # fold the hanging part up into a short blunt edge
+    co = np.empty(len(hair.data.vertices) * 3); hair.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+    X = np.hstack([co, np.ones((len(co), 1))]); A, *_ = np.linalg.lstsq(X, Hb, rcond=None); Minv = np.linalg.inv(A[:3, :])
+    d = (newB - Hb) @ Minv
+    hair.data.vertices.foreach_set('co', (co + d).ravel()); hair.data.update()
+    if hair.data.shape_keys:
+        for kb in hair.data.shape_keys.key_blocks:
+            kc = np.empty(len(hair.data.vertices) * 3); kb.data.foreach_get('co', kc)
+            kb.data.foreach_set('co', (kc.reshape(-1, 3) + d).ravel())
+    print(f'[style] blunt bangs: {int(below.sum())} verts trimmed above the eyes')
+
 # ---------------------------------------------------------------- long coat: extend the cropped jacket's torso panels to below the knee
 def affine_inv(o, P):
     co = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
