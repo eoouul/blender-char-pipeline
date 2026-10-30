@@ -536,8 +536,11 @@ if jacket is not None and OPT.get('collar', '1') == '1':
     cw2 = bpy.data.materials.get('CoatWhite') or bk_toon('CoatWhite', '#f6f6fa', '#c5c7da', thr=0.12)
     cl2 = bpy.data.materials.get('CoatLining') or bk_toon('CoatLining', '#5b5fcf', '#3c3a98')
     gd2 = bpy.data.materials.get('CoatGold') or bk_toon('CoatGold', '#d6b97f', '#8a6c46', thr=0.2)
-    col = make_obj('Coat_Collar', Gv2, GF2, [cw2, cl2, gd2], subsurf=1)
-    md = col.modifiers.new('Thick', 'SOLIDIFY'); md.thickness = 0.008; md.offset = -1; md.material_offset = 1; md.material_offset_rim = 2
+    # inner band next to the neck shows the turned-out violet lining (as in the reference)
+    LB = int(OPT.get('collar_lining_rows', 3))
+    fm2 = [1 if (min(f) // NA_c) < LB else 0 for f in GF2]
+    col = make_obj('Coat_Collar', Gv2, GF2, [cw2, cl2, gd2, cl2, gd2, gd2], fm2, subsurf=1)
+    md = col.modifiers.new('Thick', 'SOLIDIFY'); md.thickness = 0.008; md.offset = -1; md.material_offset = 3; md.material_offset_rim = 4
     col.modifiers.move(col.modifiers.find('Thick'), 0)
     edge = G2[-1] + np.array([0, 0, 0.002])
     tv, tf, _, _ = sweep(edge, 0.006, 0.003, lambda p_: np.array([p_[0], p_[1] - cyc, 0.0]) + 1e-6, M=8)
