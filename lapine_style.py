@@ -5,7 +5,7 @@ import bpy, math, os, re, sys
 import numpy as np
 from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bkit import shoot, save_sheet, lin
+from bkit import shoot, save_sheet, lin, toon as bk_toon, make_obj, sweep, grid_faces
 
 a = sys.argv[sys.argv.index("--") + 1:]
 FBX, TEX, OUT = a[0], a[1], a[2]
@@ -376,6 +376,89 @@ if jacket is not None and COAT_HEM > 0:
           'after <1.0:', int((chk[torso_v, 2] < 1.0).sum()), 'comp sizes', sorted(np.unique(sizes[comp[torso_v]]).tolist())[-6:])
     print(f'[style] coat: hem {z_hem0:.3f} -> {COAT_HEM:.2f}, {int(m.sum())} verts, env {len(env_pts)} pts; '
           f'after: z min {chk[:, 2].min():.3f}, max err {np.abs(chk - newJ).max():.4f}')
+
+# ---------------------------------------------------------------- coat skirt: new geometry hung from the jacket's hem ring
+COAT2 = float(OPT.get('coat2_hem', 0.42))
+if jacket is not None and COAT2 > 0:
+    J = deformed(jacket)
+    hipz = (arm.matrix_world @ arm.pose.bones['Hips'].head).z
+    mainp = (np.abs(J[:, 0]) < 0.21) & (J[:, 2] > hipz - 0.05)
+    cy0 = float(np.median(J[mainp, 1]))
+    NA = 72
+    TH = np.linspace(0, 2 * np.pi, NA, endpoint=False)        # 0 = back (+Y), pi = front
+    ang = np.mod(np.arctan2(J[:, 0], J[:, 1] - cy0), 2 * np.pi)
+    b = (ang / (2 * np.pi) * NA).astype(int) % NA
+    ring_z = np.full(NA, np.nan); ring_r = np.full(NA, np.nan)
+    for i in range(NA):
+        sel = np.nonzero(mainp & (b == i))[0]
+        if len(sel) < 3:
+            continue
+        lo = sel[np.argsort(J[sel, 2])[:3]]
+        ring_z[i] = J[lo, 2].mean()
+        ring_r[i] = np.hypot(J[lo, 0], J[lo, 1] - cy0).mean()
+    good = ~np.isnan(ring_z)
+    idx = np.arange(NA)
+    def fill(v):
+        return np.interp(idx, np.concatenate([idx[good] - NA, idx[good], idx[good] + NA]), np.tile(v[good], 3))
+    ring_z, ring_r = fill(ring_z), fill(ring_r)
+    def circ_smooth(v, k=7):
+        ker = np.ones(k) / k
+        return np.array([np.dot(ker, np.roll(v, k // 2 - i)[:k]) for i in range(NA)])
+    ring_z = circ_smooth(np.minimum(ring_z, np.percentile(ring_z, 60)), 9)   # one clean hem line, no spikes
+    ring_r = circ_smooth(ring_r, 9)
+    # open front: drop the front 70 degrees
+    keep = np.abs(TH - np.pi) > np.radians(35)
+    th = TH[keep]; rz = ring_z[keep]; rr = ring_r[keep]
+    order = np.argsort(np.mod(th - np.pi - np.radians(35), 2 * np.pi))
+    th, rz, rr = th[order], rz[order], rr[order]
+    env_src = [deformed(o) for o in meshes if o.name in ('Dress_Mesh', 'Legs_Skin_Mesh', 'Sweater_Mesh', 'Belt_Mesh')]
+    env_pts = np.vstack([e if np.abs(e).max() < 5 else np.stack([e[:, 0], e[:, 2], e[:, 1]], 1) * 0.01 for e in env_src])
+    NZ = 26
+    rows = []
+    for k in range(NZ):
+        f = k / (NZ - 1)
+        z = rz + (COAT2 - rz) * f
+        r = rr * (1 + 0.22 * f ** 1.3)
+        for j in range(len(th)):
+            band = env_pts[np.abs(env_pts[:, 2] - z[j]) < 0.02]
+            if len(band):
+                ba = np.mod(np.arctan2(band[:, 0], band[:, 1] - cy0), 2 * np.pi)
+                near = np.abs((ba - th[j] + np.pi) % (2 * np.pi) - np.pi) < 0.2
+                if near.any():
+                    r[j] = max(r[j], np.hypot(band[near, 0], band[near, 1] - cy0).max() + 0.035)
+        r = np.convolve(np.pad(r, 3, mode='edge'), np.ones(7) / 7, mode='valid')   # smooth around
+        if rows:
+            prev_r = np.hypot(rows[-1][:, 0], rows[-1][:, 1] - cy0)
+            r = np.maximum(r, prev_r)                  # never narrower than the row above (A-line)
+        r = r + 0.008 * np.sin(th * 9) * f            # soft vertical folds
+        rows.append(np.stack([r * np.sin(th), cy0 + r * np.cos(th), z - 0.004], 1))
+    G = np.array(rows)
+    cw = bk_toon('CoatWhite', '#f6f6fa', '#c5c7da', thr=0.12)
+    cl = bk_toon('CoatLining', '#5b5fcf', '#3c3a98')
+    gd = bk_toon('CoatGold', '#d6b97f', '#8a6c46', thr=0.2)
+    GF = grid_faces(NZ, len(th))
+    Gv = G.reshape(-1, 3)
+    f0 = GF[len(GF) // 2]
+    n0 = np.cross(Gv[f0[1]] - Gv[f0[0]], Gv[f0[2]] - Gv[f0[0]])
+    c0 = Gv[list(f0)].mean(0)
+    if np.dot(n0, np.array([c0[0], c0[1] - cy0, 0])) < 0:      # normals must point away from the body
+        GF = [tuple(reversed(f)) for f in GF]
+    coat = make_obj('Coat_Skirt', Gv, GF, [cw, cl, gd], subsurf=1)
+    md = coat.modifiers.new('Thick', 'SOLIDIFY'); md.thickness = 0.006; md.offset = -1; md.material_offset = 1; md.material_offset_rim = 2
+    coat.modifiers.move(coat.modifiers.find('Thick'), 0)
+    out_ref = lambda p: np.array([p[0], p[1] - cy0, 0.0]) + 1e-6
+    trim = [sweep(G[-1], 0.006, 0.003, out_ref, M=8)[:3], sweep(G[:, 0], 0.006, 0.003, out_ref, M=8)[:3],
+            sweep(G[:, -1], 0.006, 0.003, out_ref, M=8)[:3]]
+    tv = np.vstack([t[0] for t in trim]); tf = []; off = 0
+    for t in trim:
+        tf += [tuple(i + off for i in f) for f in t[1]]; off += len(t[0])
+    make_obj('Coat_Trim', tv, tf, [gd], subsurf=0)
+    for o in (coat, bpy.data.objects['Coat_Trim']):
+        vg = o.vertex_groups.new(name='Hips'); vg.add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
+        mm = o.modifiers.new('Armature', 'ARMATURE'); mm.object = arm
+        o.modifiers.move(o.modifiers.find('Armature'), 0)
+        meshes.append(o)
+    print(f'[style] coat skirt: {NZ}x{len(th)} grid, hem {COAT2}')
 
 # ---------------------------------------------------------------- inner hair layer: a darker, slightly shrunk copy
 # fills the gaps between strands (real anime hair models layer an inner volume under the outer clumps)
