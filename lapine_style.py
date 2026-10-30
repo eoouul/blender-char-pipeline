@@ -659,7 +659,9 @@ if CARDS and hair is not None:
             ang = math.radians(a_deg)                               # 0 = straight back (+Y)
             side = abs(a_deg) / 120
             tip_z = tip_z0 + (1 - Ly['len'] * (rng2.uniform(0.85, 1.05) if Ly.get('jitter') else 1)) * 0.25 + 0.08 * side ** 2 + rng2.uniform(-0.045, 0.045)
-            zs = np.linspace(root_z, tip_z, 9)
+            outer_cover = (li == 0 and OPT.get('cover', '0') == '1')   # off: tops read as a spiky ruff
+            rz_ = (bob_bottom + 0.05) if outer_cover else root_z
+            zs = np.linspace(rz_, tip_z, 9)
             pts = []
             r_run = 0.0                                     # hair never swings back inward once it clears the back
             for j, z in enumerate(zs):
@@ -667,6 +669,14 @@ if CARDS and hair is not None:
                 # roots stay inside the bob shell and emerge below its edge
                 inside = np.clip((z - bob_bottom) / max(root_z - bob_bottom, 1e-3), 0, 1)
                 r_head = bob_r * (0.70 + 0.22 * (1 - inside))           # deep inside the bob at the root
+                if outer_cover and z >= bob_bottom - 0.01:
+                    # outer clumps start on the bob's lower 5 cm, lying just over its ragged ends
+                    bandh = H0[np.abs(H0[:, 2] - z) < 0.01]
+                    if len(bandh):
+                        bah = np.arctan2(bandh[:, 0] - cx, bandh[:, 1] - cy)
+                        nh = np.abs((bah - ang + np.pi) % (2 * np.pi) - np.pi) < 0.2
+                        if nh.any():
+                            r_head = np.hypot(bandh[nh, 0] - cx, bandh[nh, 1] - cy).max() + 0.004
                 ang_j = ang * (1 - float(OPT.get('converge', 0.22)) * f)   # gather toward the spine as the hair falls
                 r = max(r_head, clearance(z, ang_j) + Ly['off'] + 0.008)
                 if z < bob_bottom:
