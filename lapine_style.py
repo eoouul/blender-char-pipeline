@@ -539,19 +539,24 @@ if OPT.get('acc', '1') == '1':
         B = deformed(belt)
         if np.abs(B).max() > 5:
             B = np.stack([B[:, 0], B[:, 2], B[:, 1]], 1) * 0.01
-        bz = np.median(B[:, 2])
-        front = B[(np.abs(B[:, 2] - bz) < 0.03)]
-        p0 = front[np.argmin(np.abs(front[:, 0] + 0.05) + np.abs(front[:, 1] - front[:, 1].min()))] + np.array([0, -0.006, -0.01])
-        p1 = front[np.argmax(-front[:, 0])] + np.array([-0.01, 0, -0.02])
+        bz = float(np.median(B[:, 2]))
+        dpts = [deformed(o) for o in meshes if o.name in ('Dress_Mesh', 'Sweater_Mesh', 'UpperBody_Mesh', 'Belt_Mesh') and o.name in bpy.data.objects]
+        front_pts = np.vstack([d if np.abs(d).max() < 5 else np.stack([d[:, 0], d[:, 2], d[:, 1]], 1) * 0.01 for d in dpts])
+        def front_y(x, z):
+            sel = front_pts[(np.abs(front_pts[:, 0] - x) < 0.015) & (np.abs(front_pts[:, 2] - z) < 0.015)]
+            return sel[:, 1].min() if len(sel) else -0.12
+        # hang inside the coat's front opening: from just right of the buckle, drooping toward the right hip
+        p0 = np.array([0.035, 0.0, bz - 0.005]); p1 = np.array([0.095, 0.0, bz - 0.015])
         beads = []
-        for i in range(24):
-            t = i / 23
-            q = p0 + (p1 - p0) * t + np.array([0, -0.004 * math.sin(math.pi * t), -0.10 * math.sin(math.pi * t)])
-            band = surf[np.abs(surf[:, 2] - q[2]) < 0.02]
+        for i in range(26):
+            t = i / 25
+            q = p0 + (p1 - p0) * t + np.array([0, 0, -0.10 * math.sin(math.pi * t)])
+            q[1] = front_y(q[0], q[2]) - 0.009
             bv, bf = ellipsoid(q, (0.0032,) * 3, nu=8, nv=6)
             beads.append((bv, bf))
-            if i in (8, 16):
-                cv2, cf2 = ellipsoid(q + np.array([0, -0.003, -0.02]), (0.007, 0.003, 0.011), nu=10, nv=8)
+            if i in (9, 17):
+                c2 = q + np.array([0, -0.002, -0.022]); c2[1] = front_y(c2[0], c2[2]) - 0.008
+                cv2, cf2 = ellipsoid(c2, (0.007, 0.003, 0.011), nu=10, nv=8)
                 beads.append((cv2, cf2))
         ov = np.vstack([b_[0] for b_ in beads]); of = []; off = 0
         for b_ in beads:
