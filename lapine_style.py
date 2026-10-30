@@ -397,6 +397,29 @@ if hair is not None and OPT.get('blunt', '1') == '1':
             kb.data.foreach_set('co', (kc.reshape(-1, 3) + d).ravel())
     print(f'[style] blunt bangs: {int(below.sum())} verts trimmed above the eyes')
 
+# ---------------------------------------------------------------- hidden chest skin (body + bodysuit) under the closed top -> black
+if OPT.get('cover_skin', '1') == '1':
+    neck_z = (arm.matrix_world @ arm.pose.bones['Neck'].head).z
+    hips_z = (arm.matrix_world @ arm.pose.bones['Hips'].head).z
+    blk_skin = bk_toon('HiddenSkinDark', '#1d1d24', '#111116')
+    tot = 0
+    for on in ('Body_Mesh', 'UpperBody_Mesh'):
+        ob_ = bpy.data.objects.get(on)
+        if ob_ is None:
+            continue
+        D = deformed(ob_)
+        if np.abs(D).max() > 5:                      # raw FBX space (cm, Y-up)
+            D = np.stack([D[:, 0], D[:, 2], D[:, 1]], 1) * 0.01
+        names = [m.name if m else '' for m in ob_.data.materials]
+        skin = {i for i, n in enumerate(names) if n.startswith('Body_M')}
+        ob_.data.materials.append(blk_skin); bi = len(ob_.data.materials) - 1
+        for poly in ob_.data.polygons:
+            if poly.material_index in skin:
+                pc = D[list(poly.vertices)].mean(0)
+                if hips_z < pc[2] < neck_z - 0.06 and abs(pc[0]) < 0.17:
+                    poly.material_index = bi; tot += 1
+    print(f'[style] hidden chest skin faces darkened: {tot}')
+
 # ---------------------------------------------------------------- long coat: extend the cropped jacket's torso panels to below the knee
 def affine_inv(o, P):
     co = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
