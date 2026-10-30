@@ -349,6 +349,29 @@ if hair is not None and HAIR_LEN > 1.0:
             kb.data.foreach_set('co', (kc + delta @ inv).ravel())
     print(f'[style] hair lengthened x{HAIR_LEN}: {int(below.sum())} verts')
 
+# ---------------------------------------------------------------- back-of-head volume: puff the bob out a little behind the crown
+VOL = float(OPT.get('volume', 0.06))
+if hair is not None and VOL > 0:
+    Hv = deformed(hair)
+    hc = np.array(arm.matrix_world @ arm.pose.bones['Head'].head)
+    rel = Hv - hc
+    back = np.clip(rel[:, 1] / 0.08, 0, 1)                         # 0 at the face side, 1 well behind
+    band = np.exp(-((rel[:, 2] - 0.06) / 0.07) ** 2)                # strongest a bit above the head bone
+    k = 1 + VOL * back * band
+    newH = Hv.copy()
+    newH[:, 0] = hc[0] + rel[:, 0] * (1 + 0.5 * (k - 1))
+    newH[:, 1] = hc[1] + rel[:, 1] * k
+    newH[:, 2] = hc[2] + rel[:, 2] * (1 + 0.3 * (k - 1))
+    co = np.empty(len(hair.data.vertices) * 3); hair.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+    X = np.hstack([co, np.ones((len(co), 1))]); A, *_ = np.linalg.lstsq(X, Hv, rcond=None); Minv = np.linalg.inv(A[:3, :])
+    d = (newH - Hv) @ Minv
+    hair.data.vertices.foreach_set('co', (co + d).ravel()); hair.data.update()
+    if hair.data.shape_keys:
+        for kb in hair.data.shape_keys.key_blocks:
+            kc = np.empty(len(hair.data.vertices) * 3); kb.data.foreach_get('co', kc)
+            kb.data.foreach_set('co', (kc.reshape(-1, 3) + d).ravel())
+    print(f'[style] crown volume +{VOL:.0%}')
+
 # ---------------------------------------------------------------- long coat: extend the cropped jacket's torso panels to below the knee
 def affine_inv(o, P):
     co = np.empty(len(o.data.vertices) * 3); o.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
