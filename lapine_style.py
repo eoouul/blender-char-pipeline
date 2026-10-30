@@ -701,8 +701,8 @@ if CARDS and hair is not None:
     if OPT.get('wisps', '1') == '1':   # thin loose strands on top, between the big clumps
         LAYERS.append(dict(n=10, span=74, w=0.0, th=0.006, off=0.022, len=0.88, dark=1.0, wf=0.42, mat=0, jitter=True))
     if OPT.get('sidelocks', '1') == '1':   # hime-cut sidelocks framing the face, down to the chest
-        LAYERS.append(dict(n=4, span=0, angles=[-128, -112, 112, 128], w=0.0, th=0.008, off=0.006, len=0.55, dark=1.0,
-                           wf=0.9, step_deg=16, mat=0, side=True))
+        LAYERS.append(dict(n=6, span=0, angles=[-132, -120, -108, 108, 120, 132], w=0.0, th=0.006, off=0.008, len=0.55, dark=1.0,
+                           wf=0.75, step_deg=12, mat=0, side=True))
     bob_bottom = hb[:, 2].min() if len(hb) else head_c[2] - 0.08
     for li, Ly in enumerate(LAYERS):
         for k in range(Ly['n']):
