@@ -697,7 +697,7 @@ if CARDS and hair is not None:
             cards.append((V, F, Ly['mat'], n, M))
     # material: silver toon + strand lines along the card + darker clump edges
     def card_mat(name, dark):
-        mm = bk_toon(name, '#eef1f8', '#b4bad2', thr=0.12)
+        mm = bk_toon(name, '#f7f8fd', '#c3c8dc', thr=0.12)          # matched to the recoloured bob
         nt_ = mm.node_tree; em = next(x for x in nt_.nodes if x.type == 'EMISSION')
         src = em.inputs['Color'].links[0].from_socket; Lk = nt_.links.new
         uv = nt_.nodes.new('ShaderNodeUVMap')
@@ -711,13 +711,13 @@ if CARDS and hair is not None:
         Lk(sep.outputs['X'], edge.inputs[0])
         edge2 = nt_.nodes.new('ShaderNodeMapRange'); edge2.interpolation_type = 'SMOOTHSTEP'
         edge2.inputs['From Min'].default_value, edge2.inputs['From Max'].default_value = 0.0, 0.18
-        edge2.inputs['To Min'].default_value = 0.72
+        edge2.inputs['To Min'].default_value = 0.82
         Lk(edge.outputs[0], edge2.inputs['Value'])
         m1 = nt_.nodes.new('ShaderNodeMath'); m1.operation = 'MULTIPLY'; Lk(lines.outputs['Result'], m1.inputs[0]); Lk(edge2.outputs['Result'], m1.inputs[1])
         m2 = nt_.nodes.new('ShaderNodeMath'); m2.operation = 'MULTIPLY'; m2.inputs[1].default_value = dark; Lk(m1.outputs[0], m2.inputs[0])
         # root-to-tip gradient (v = 1 at root, 0 at tip): slightly cooler and darker toward the tips, like the bob
         grad = nt_.nodes.new('ShaderNodeMapRange'); grad.inputs['From Min'].default_value = 0.0; grad.inputs['From Max'].default_value = 1.0
-        grad.inputs['To Min'].default_value = 0.86; grad.inputs['To Max'].default_value = 1.0
+        grad.inputs['To Min'].default_value = 0.90; grad.inputs['To Max'].default_value = 1.0
         Lk(sep.outputs['Y'], grad.inputs['Value'])
         m3 = nt_.nodes.new('ShaderNodeMath'); m3.operation = 'MULTIPLY'; Lk(m2.outputs[0], m3.inputs[0]); Lk(grad.outputs['Result'], m3.inputs[1])
         # fine second strand frequency
