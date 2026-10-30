@@ -675,12 +675,15 @@ if CARDS and hair is not None:
               dict(n=9, span=66, w=0.0, th=0.009, off=0.002, len=0.9, dark=0.78, wf=1.08, mat=1)]
     if OPT.get('wisps', '1') == '1':   # thin loose strands on top, between the big clumps
         LAYERS.append(dict(n=10, span=74, w=0.0, th=0.006, off=0.022, len=0.88, dark=1.0, wf=0.42, mat=0, jitter=True))
+    if OPT.get('sidelocks', '1') == '1':   # hime-cut sidelocks framing the face, down to the chest
+        LAYERS.append(dict(n=4, span=0, angles=[-128, -112, 112, 128], w=0.0, th=0.008, off=0.006, len=0.55, dark=1.0,
+                           wf=0.9, step_deg=16, mat=0, side=True))
     bob_bottom = hb[:, 2].min() if len(hb) else head_c[2] - 0.08
     for li, Ly in enumerate(LAYERS):
         for k in range(Ly['n']):
-            a_deg = np.interp(k + (0.5 if Ly.get('jitter') else 0), [0, Ly['n'] - 1 + (1 if Ly.get('jitter') else 0)], [-Ly['span'], Ly['span']]) + rng2.uniform(-4, 4)
+            a_deg = Ly['angles'][k] if 'angles' in Ly else np.interp(k + (0.5 if Ly.get('jitter') else 0), [0, Ly['n'] - 1 + (1 if Ly.get('jitter') else 0)], [-Ly['span'], Ly['span']]) + rng2.uniform(-4, 4)
             ang = math.radians(a_deg)                               # 0 = straight back (+Y)
-            side = abs(a_deg) / 120
+            side = 0.0 if Ly.get('side') else abs(a_deg) / 120
             tip_z = tip_z0 + (1 - Ly['len'] * (rng2.uniform(0.85, 1.05) if Ly.get('jitter') else 1)) * 0.25 + 0.08 * side ** 2 + rng2.uniform(-0.045, 0.045)
             outer_cover = (li == 0 and OPT.get('cover', '0') == '1')   # off: tops read as a spiky ruff
             rz_ = (bob_bottom + 0.05) if outer_cover else root_z
@@ -713,7 +716,7 @@ if CARDS and hair is not None:
                 if rr < need:
                     path[j, 0] = cx + (path[j, 0] - cx) * need / rr; path[j, 1] = cy + (path[j, 1] - cy) * need / rr
             n = len(path); t = np.linspace(0, 1, n)
-            step = math.radians(2 * Ly['span'] / (Ly['n'] - 1))
+            step = math.radians(Ly['step_deg']) if 'step_deg' in Ly else math.radians(2 * Ly['span'] / (Ly['n'] - 1))
             rr_ = np.hypot(path[:, 0] - cx, path[:, 1] - cy)
             w = 0.5 * rr_ * step * Ly['wf'] * (0.85 + 0.15 * np.minimum(1, t / 0.2))
             w = w * np.clip((1 - t) / 0.15, 0, 1) ** 0.9 + 0.0008            # short V tip in the last 15%
