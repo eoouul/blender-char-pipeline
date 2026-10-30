@@ -599,8 +599,8 @@ if CARDS and hair is not None:
 
     rng2 = np.random.default_rng(int(OPT.get('seed', 5)) + 11)
     cards = []
-    LAYERS = [dict(n=11, span=92, w=0.0, th=0.010, off=0.014, len=1.0, dark=1.0),
-              dict(n=9, span=80, w=0.0, th=0.009, off=0.002, len=0.9, dark=0.78)]
+    LAYERS = [dict(n=11, span=78, w=0.0, th=0.010, off=0.014, len=1.0, dark=1.0),
+              dict(n=9, span=66, w=0.0, th=0.009, off=0.002, len=0.9, dark=0.78)]
     bob_bottom = hb[:, 2].min() if len(hb) else head_c[2] - 0.08
     for li, Ly in enumerate(LAYERS):
         for k in range(Ly['n']):
@@ -615,7 +615,7 @@ if CARDS and hair is not None:
                 f = j / (len(zs) - 1)
                 # roots stay inside the bob shell and emerge below its edge
                 inside = np.clip((z - bob_bottom) / max(root_z - bob_bottom, 1e-3), 0, 1)
-                r_head = bob_r * (0.82 + 0.10 * (1 - inside))
+                r_head = bob_r * (0.70 + 0.22 * (1 - inside))           # deep inside the bob at the root
                 r = max(r_head, clearance(z, ang) + Ly['off'] + 0.008)
                 if z < bob_bottom:
                     r_run = max(r_run, r); r = r_run
@@ -632,6 +632,7 @@ if CARDS and hair is not None:
             rr_ = np.hypot(path[:, 0] - cx, path[:, 1] - cy)
             w = 0.5 * rr_ * step * 1.08 * (0.85 + 0.15 * np.minimum(1, t / 0.2))
             w = w * np.clip((1 - t) / 0.15, 0, 1) ** 0.9 + 0.0008            # short V tip in the last 15%
+            w = w * (0.25 + 0.75 * np.clip(t / 0.12, 0, 1) ** 0.7)             # narrow root, hidden in the bob
             thk = Ly['th'] * np.clip((1 - t) / 0.2, 0.25, 1)
             M = 12
             def prof(_s):
