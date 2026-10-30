@@ -5,7 +5,7 @@ import bpy, math, os, re, sys
 import numpy as np
 from mathutils import Vector, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bkit import shoot, save_sheet, lin, toon as bk_toon, make_obj, sweep, grid_faces
+from bkit import shoot, save_sheet, lin, toon as bk_toon, flat as bk_flat, make_obj, sweep, grid_faces, ellipsoid
 
 a = sys.argv[sys.argv.index("--") + 1:]
 FBX, TEX, OUT = a[0], a[1], a[2]
@@ -501,6 +501,68 @@ if jacket is not None and COAT2 > 0:
         o.modifiers.move(o.modifiers.find('Armature'), 0)
         meshes.append(o)
     print(f'[style] coat skirt: {NZ}x{len(th)} grid, hem {COAT2}')
+
+# ---------------------------------------------------------------- accessories: gem brooch + bolo cords at the collar, gold chain at the hip
+if OPT.get('acc', '1') == '1':
+    def bone_w(name):
+        return np.array(arm.matrix_world @ arm.pose.bones[name].head)
+    neck, chest, hips = bone_w('Neck'), bone_w('Chest'), bone_w('Hips')
+    surf = np.vstack([deformed(o) for o in meshes if o.name in ('Sweater_Mesh', 'UpperBody_Mesh') and o.name in bpy.data.objects])
+    gold = bk_toon('AccGold', '#d9bd82', '#8a6c46', thr=0.2)
+    gem = bk_toon('AccGem', '#3f86ff', '#1336b4', thr=0.3)
+    shine = bk_flat('AccShine', '#ffffff')
+    zb = neck[2] - 0.075
+    near = surf[(np.abs(surf[:, 0]) < 0.02) & (np.abs(surf[:, 2] - zb) < 0.012)]
+    yb = near[:, 1].min() - 0.004 if len(near) else neck[1] - 0.09
+    parts = []
+    frame = [(0.017 * math.sin(a_), yb - 0.004, zb + 0.025 * math.cos(a_)) for a_ in np.linspace(0, 2 * np.pi, 36, endpoint=False)]
+    fv, ff, _, _ = sweep(frame, 0.0028, 0.0028, lambda p_: np.array([p_[0], 0, p_[2] - zb]), M=8, closed_path=True)
+    parts.append(make_obj('Acc_BroochFrame', fv, ff, [gold], subsurf=0))
+    gv, gf = ellipsoid((0, 0, 0), (1, 1, 1), nu=6, nv=2)
+    gv = gv * np.array([0.014, 0.008, 0.021]) + np.array([0, yb - 0.006, zb])
+    parts.append(make_obj('Acc_BroochGem', gv, gf, [gem], smooth=False, subsurf=0))
+    sv, sf = ellipsoid((-0.004, yb - 0.0135, zb + 0.007), (0.0028, 0.001, 0.0045), nu=8, nv=4)
+    parts.append(make_obj('Acc_BroochShine', sv, sf, [shine], subsurf=0))
+    cords = []
+    for dx in (-0.004, 0.004):
+        pts = [(dx, yb - 0.003, zb - 0.025), (dx * 1.5, yb - 0.002, zb - 0.08), (dx * 2, yb + 0.003, zb - 0.15)]
+        from bkit import spline as bk_spline
+        cv_, cf_, _, _ = sweep(bk_spline(pts, 12), 0.0013, 0.0013, lambda p_: np.array([1.0, 0, 0]), M=6)
+        cords.append((cv_, cf_))
+    ov = np.vstack([c[0] for c in cords]); of = []; off = 0
+    for c in cords:
+        of += [tuple(i + off for i in f) for f in c[1]]; off += len(c[0])
+    parts.append(make_obj('Acc_BoloCords', ov, of, [gold], subsurf=0))
+    # chain: from the belt's right front, drooping to the right hip
+    belt = bpy.data.objects.get('Belt_Mesh')
+    if belt is not None:
+        B = deformed(belt)
+        if np.abs(B).max() > 5:
+            B = np.stack([B[:, 0], B[:, 2], B[:, 1]], 1) * 0.01
+        bz = np.median(B[:, 2])
+        front = B[(np.abs(B[:, 2] - bz) < 0.03)]
+        p0 = front[np.argmin(np.abs(front[:, 0] + 0.05) + np.abs(front[:, 1] - front[:, 1].min()))] + np.array([0, -0.006, -0.01])
+        p1 = front[np.argmax(-front[:, 0])] + np.array([-0.01, 0, -0.02])
+        beads = []
+        for i in range(24):
+            t = i / 23
+            q = p0 + (p1 - p0) * t + np.array([0, -0.004 * math.sin(math.pi * t), -0.10 * math.sin(math.pi * t)])
+            band = surf[np.abs(surf[:, 2] - q[2]) < 0.02]
+            bv, bf = ellipsoid(q, (0.0032,) * 3, nu=8, nv=6)
+            beads.append((bv, bf))
+            if i in (8, 16):
+                cv2, cf2 = ellipsoid(q + np.array([0, -0.003, -0.02]), (0.007, 0.003, 0.011), nu=10, nv=8)
+                beads.append((cv2, cf2))
+        ov = np.vstack([b_[0] for b_ in beads]); of = []; off = 0
+        for b_ in beads:
+            of += [tuple(i + off for i in f) for f in b_[1]]; off += len(b_[0])
+        parts.append(make_obj('Acc_Chain', ov, of, [gold], subsurf=0))
+    for o in parts:
+        bone = 'Chest' if 'Brooch' in o.name or 'Bolo' in o.name else 'Hips'
+        vg = o.vertex_groups.new(name=bone); vg.add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
+        mm = o.modifiers.new('Armature', 'ARMATURE'); mm.object = arm
+        meshes.append(o)
+    print(f'[style] accessories: {[o.name for o in parts]}')
 
 # ---------------------------------------------------------------- inner hair layer: a darker, slightly shrunk copy
 # fills the gaps between strands (real anime hair models layer an inner volume under the outer clumps)
