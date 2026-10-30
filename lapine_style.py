@@ -737,7 +737,7 @@ if CARDS and hair is not None:
         Lk(sep.outputs['Y'], hb1.inputs['Value']); Lk(sep.outputs['Y'], hb2.inputs['Value'])
         hb = nt_.nodes.new('ShaderNodeMath'); hb.operation = 'MULTIPLY'; Lk(hb1.outputs['Result'], hb.inputs[0]); Lk(hb2.outputs['Result'], hb.inputs[1])
         hbk = nt_.nodes.new('ShaderNodeMath'); hbk.operation = 'MULTIPLY'; Lk(hb.outputs[0], hbk.inputs[0]); Lk(l2.outputs['Result'], hbk.inputs[1])
-        hbs = nt_.nodes.new('ShaderNodeMath'); hbs.operation = 'MULTIPLY'; hbs.inputs[1].default_value = 0.55 * dark; Lk(hbk.outputs[0], hbs.inputs[0])
+        hbs = nt_.nodes.new('ShaderNodeMath'); hbs.operation = 'MULTIPLY'; hbs.inputs[1].default_value = 0.32 * dark; Lk(hbk.outputs[0], hbs.inputs[0])
         hl = nt_.nodes.new('ShaderNodeMix'); hl.data_type = 'RGBA'; hl.blend_type = 'SCREEN'; hl.inputs[7].default_value = (1, 1, 1, 1)
         Lk(hbs.outputs[0], hl.inputs[0]); Lk(mul.outputs[2], hl.inputs[6]); Lk(hl.outputs[2], em.inputs['Color'])
         return mm
