@@ -663,8 +663,31 @@ if CARDS and hair is not None:
         Lk(edge.outputs[0], edge2.inputs['Value'])
         m1 = nt_.nodes.new('ShaderNodeMath'); m1.operation = 'MULTIPLY'; Lk(lines.outputs['Result'], m1.inputs[0]); Lk(edge2.outputs['Result'], m1.inputs[1])
         m2 = nt_.nodes.new('ShaderNodeMath'); m2.operation = 'MULTIPLY'; m2.inputs[1].default_value = dark; Lk(m1.outputs[0], m2.inputs[0])
+        # root-to-tip gradient (v = 1 at root, 0 at tip): slightly cooler and darker toward the tips, like the bob
+        grad = nt_.nodes.new('ShaderNodeMapRange'); grad.inputs['From Min'].default_value = 0.0; grad.inputs['From Max'].default_value = 1.0
+        grad.inputs['To Min'].default_value = 0.86; grad.inputs['To Max'].default_value = 1.0
+        Lk(sep.outputs['Y'], grad.inputs['Value'])
+        m3 = nt_.nodes.new('ShaderNodeMath'); m3.operation = 'MULTIPLY'; Lk(m2.outputs[0], m3.inputs[0]); Lk(grad.outputs['Result'], m3.inputs[1])
+        # fine second strand frequency
+        wv2 = nt_.nodes.new('ShaderNodeTexWave'); wv2.wave_type = 'BANDS'; wv2.bands_direction = 'X'
+        wv2.inputs['Scale'].default_value = 11.0; wv2.inputs['Distortion'].default_value = 3.0
+        Lk(uv.outputs['UV'], wv2.inputs['Vector'])
+        l2 = nt_.nodes.new('ShaderNodeMapRange'); l2.inputs['To Min'].default_value = 0.95; l2.inputs['To Max'].default_value = 1.0
+        Lk(wv2.outputs['Fac'], l2.inputs['Value'])
+        m4 = nt_.nodes.new('ShaderNodeMath'); m4.operation = 'MULTIPLY'; Lk(m3.outputs[0], m4.inputs[0]); Lk(l2.outputs['Result'], m4.inputs[1])
         mul = nt_.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1.0
-        Lk(src, mul.inputs[6]); Lk(m2.outputs[0], mul.inputs[7]); Lk(mul.outputs[2], em.inputs['Color'])
+        Lk(src, mul.inputs[6]); Lk(m4.outputs[0], mul.inputs[7])
+        # highlight band near the top of each clump (broken by the strand lines)
+        hb1 = nt_.nodes.new('ShaderNodeMapRange'); hb1.interpolation_type = 'SMOOTHSTEP'
+        hb1.inputs['From Min'].default_value, hb1.inputs['From Max'].default_value = 0.70, 0.78
+        hb2 = nt_.nodes.new('ShaderNodeMapRange'); hb2.interpolation_type = 'SMOOTHSTEP'
+        hb2.inputs['From Min'].default_value, hb2.inputs['From Max'].default_value = 0.88, 0.80
+        Lk(sep.outputs['Y'], hb1.inputs['Value']); Lk(sep.outputs['Y'], hb2.inputs['Value'])
+        hb = nt_.nodes.new('ShaderNodeMath'); hb.operation = 'MULTIPLY'; Lk(hb1.outputs['Result'], hb.inputs[0]); Lk(hb2.outputs['Result'], hb.inputs[1])
+        hbk = nt_.nodes.new('ShaderNodeMath'); hbk.operation = 'MULTIPLY'; Lk(hb.outputs[0], hbk.inputs[0]); Lk(l2.outputs['Result'], hbk.inputs[1])
+        hbs = nt_.nodes.new('ShaderNodeMath'); hbs.operation = 'MULTIPLY'; hbs.inputs[1].default_value = 0.55 * dark; Lk(hbk.outputs[0], hbs.inputs[0])
+        hl = nt_.nodes.new('ShaderNodeMix'); hl.data_type = 'RGBA'; hl.blend_type = 'SCREEN'; hl.inputs[7].default_value = (1, 1, 1, 1)
+        Lk(hbs.outputs[0], hl.inputs[0]); Lk(mul.outputs[2], hl.inputs[6]); Lk(hl.outputs[2], em.inputs['Color'])
         return mm
     mats_ = [card_mat('HairCard_Outer', 1.0), card_mat('HairCard_Inner', 0.80)]
     allV, allF, allM, uvs = [], [], [], []
