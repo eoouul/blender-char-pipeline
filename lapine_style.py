@@ -616,11 +616,12 @@ if CARDS and hair is not None:
                 # roots stay inside the bob shell and emerge below its edge
                 inside = np.clip((z - bob_bottom) / max(root_z - bob_bottom, 1e-3), 0, 1)
                 r_head = bob_r * (0.70 + 0.22 * (1 - inside))           # deep inside the bob at the root
-                r = max(r_head, clearance(z, ang) + Ly['off'] + 0.008)
+                ang_j = ang * (1 - float(OPT.get('converge', 0.22)) * f)   # gather toward the spine as the hair falls
+                r = max(r_head, clearance(z, ang_j) + Ly['off'] + 0.008)
                 if z < bob_bottom:
                     r_run = max(r_run, r); r = r_run
                 r += 0.004 * math.sin(f * math.pi * 1.1 + k) * f        # very slight wave (straight hair)
-                pts.append((cx + r * math.sin(ang), cy + r * math.cos(ang), z))
+                pts.append((cx + r * math.sin(ang_j), cy + r * math.cos(ang_j), z))
             path = bk_spline(pts, 30)
             for j in range(1, len(path)):                             # keep monotonic outward clearance after smoothing
                 rr = math.hypot(path[j, 0] - cx, path[j, 1] - cy)
