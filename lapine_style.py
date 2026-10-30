@@ -628,7 +628,7 @@ if CARDS and hair is not None:
     root_z = head_c[2] + 0.03
     bob_r = np.percentile(np.hypot(hb[:, 0] - head_c[0], hb[:, 1] - head_c[1]), 85)
     tip_z0 = head_c[2] - float(OPT.get('cards_len', 0.58))
-    env_objs = [o for o in meshes if o.name in ('Jacket_Mesh', 'Sweater_Mesh', 'UpperBody_Mesh', 'Coat_Skirt', 'Body_Mesh')]
+    env_objs = [o for o in meshes if o.name in ('Jacket_Mesh', 'Sweater_Mesh', 'UpperBody_Mesh', 'Coat_Skirt', 'Body_Mesh', 'Coat_Collar', 'Coat_CollarTrim')]
     E = []
     for o in env_objs:
         d = deformed(o)
@@ -648,15 +648,17 @@ if CARDS and hair is not None:
 
     rng2 = np.random.default_rng(int(OPT.get('seed', 5)) + 11)
     cards = []
-    LAYERS = [dict(n=11, span=78, w=0.0, th=0.010, off=0.014, len=1.0, dark=1.0),
-              dict(n=9, span=66, w=0.0, th=0.009, off=0.002, len=0.9, dark=0.78)]
+    LAYERS = [dict(n=11, span=78, w=0.0, th=0.010, off=0.014, len=1.0, dark=1.0, wf=1.08, mat=0),
+              dict(n=9, span=66, w=0.0, th=0.009, off=0.002, len=0.9, dark=0.78, wf=1.08, mat=1)]
+    if OPT.get('wisps', '1') == '1':   # thin loose strands on top, between the big clumps
+        LAYERS.append(dict(n=10, span=74, w=0.0, th=0.006, off=0.022, len=0.88, dark=1.0, wf=0.42, mat=0, jitter=True))
     bob_bottom = hb[:, 2].min() if len(hb) else head_c[2] - 0.08
     for li, Ly in enumerate(LAYERS):
         for k in range(Ly['n']):
-            a_deg = np.interp(k, [0, Ly['n'] - 1], [-Ly['span'], Ly['span']]) + rng2.uniform(-4, 4)
+            a_deg = np.interp(k + (0.5 if Ly.get('jitter') else 0), [0, Ly['n'] - 1 + (1 if Ly.get('jitter') else 0)], [-Ly['span'], Ly['span']]) + rng2.uniform(-4, 4)
             ang = math.radians(a_deg)                               # 0 = straight back (+Y)
             side = abs(a_deg) / 120
-            tip_z = tip_z0 + (1 - Ly['len']) * 0.25 + 0.08 * side ** 2 + rng2.uniform(-0.045, 0.045)
+            tip_z = tip_z0 + (1 - Ly['len'] * (rng2.uniform(0.85, 1.05) if Ly.get('jitter') else 1)) * 0.25 + 0.08 * side ** 2 + rng2.uniform(-0.045, 0.045)
             zs = np.linspace(root_z, tip_z, 9)
             pts = []
             r_run = 0.0                                     # hair never swings back inward once it clears the back
@@ -680,7 +682,7 @@ if CARDS and hair is not None:
             n = len(path); t = np.linspace(0, 1, n)
             step = math.radians(2 * Ly['span'] / (Ly['n'] - 1))
             rr_ = np.hypot(path[:, 0] - cx, path[:, 1] - cy)
-            w = 0.5 * rr_ * step * 1.08 * (0.85 + 0.15 * np.minimum(1, t / 0.2))
+            w = 0.5 * rr_ * step * Ly['wf'] * (0.85 + 0.15 * np.minimum(1, t / 0.2))
             w = w * np.clip((1 - t) / 0.15, 0, 1) ** 0.9 + 0.0008            # short V tip in the last 15%
             w = w * (0.25 + 0.75 * np.clip(t / 0.12, 0, 1) ** 0.7)             # narrow root, hidden in the bob
             thk = Ly['th'] * np.clip((1 - t) / 0.2, 0.25, 1)
@@ -692,7 +694,7 @@ if CARDS and hair is not None:
                 v = np.concatenate([np.full(M // 2, 1.0), np.full(M // 2, -1.0)]) + bow
                 return u, v
             V, F, FM, rings = sweep(path, w, thk, lambda p_, c_=(cx, cy): np.array([p_[0] - c_[0], p_[1] - c_[1], 0.0]) + 1e-6, profile=prof)
-            cards.append((V, F, li, n, M))
+            cards.append((V, F, Ly['mat'], n, M))
     # material: silver toon + strand lines along the card + darker clump edges
     def card_mat(name, dark):
         mm = bk_toon(name, '#eef1f8', '#b4bad2', thr=0.12)
