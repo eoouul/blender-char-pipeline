@@ -149,6 +149,43 @@ for m in bpy.data.materials:
         toon(m)
 
 
+# ---------------------------------------------------------------- pleated skirt look on the dress: knife-pleat shading below the waist
+dress = bpy.data.objects.get('Dress_Mesh')
+if dress is not None and OPT.get('pleats', '1') == '1':
+    hips_z = (arm.matrix_world @ arm.pose.bones['Hips'].head).z
+    for i, m in enumerate(dress.data.materials):
+        if m is None or m.node_tree is None:
+            continue
+        nt_ = m.node_tree
+        em = next((n for n in nt_.nodes if n.type == 'EMISSION'), None)
+        if em is None or not em.inputs['Color'].is_linked:
+            continue
+        pm = m.copy(); pm.name = m.name + '_pleat'; dress.data.materials[i] = pm
+        nt_ = pm.node_tree; em = next(n for n in nt_.nodes if n.type == 'EMISSION')
+        src = em.inputs['Color'].links[0].from_socket
+        L_ = nt_.links.new
+        geo = nt_.nodes.new('ShaderNodeNewGeometry')
+        sep = nt_.nodes.new('ShaderNodeSeparateXYZ'); L_(geo.outputs['Position'], sep.inputs[0])
+        at = nt_.nodes.new('ShaderNodeMath'); at.operation = 'ARCTAN2'
+        L_(sep.outputs['X'], at.inputs[0]); L_(sep.outputs['Y'], at.inputs[1])
+        k = nt_.nodes.new('ShaderNodeMath'); k.operation = 'MULTIPLY'; k.inputs[1].default_value = 26 / (2 * math.pi)
+        L_(at.outputs[0], k.inputs[0])
+        fr = nt_.nodes.new('ShaderNodeMath'); fr.operation = 'FRACT'; L_(k.outputs[0], fr.inputs[0])
+        # knife pleat: bright fold face, then a thin dark crease
+        ramp = nt_.nodes.new('ShaderNodeValToRGB'); cr = ramp.color_ramp; cr.interpolation = 'EASE'
+        cr.elements[0].position, cr.elements[0].color = 0.0, (0.55, 0.55, 0.62, 1)
+        cr.elements[1].position, cr.elements[1].color = 0.12, (1.0, 1.0, 1.0, 1)
+        e3 = cr.elements.new(0.80); e3.color = (0.92, 0.92, 0.96, 1)
+        L_(fr.outputs[0], ramp.inputs['Fac'])
+        below = nt_.nodes.new('ShaderNodeMapRange'); below.interpolation_type = 'SMOOTHSTEP'
+        below.inputs['From Min'].default_value, below.inputs['From Max'].default_value = hips_z + 0.02, hips_z - 0.10
+        L_(sep.outputs['Z'], below.inputs['Value'])
+        mixf = nt_.nodes.new('ShaderNodeMix'); mixf.data_type = 'RGBA'
+        mixf.inputs[6].default_value = (1, 1, 1, 1); L_(below.outputs['Result'], mixf.inputs[0]); L_(ramp.outputs['Color'], mixf.inputs[7])
+        mul = nt_.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1.0
+        L_(src, mul.inputs[6]); L_(mixf.outputs[2], mul.inputs[7]); L_(mul.outputs[2], em.inputs['Color'])
+    print('[style] pleat shading on dress')
+
 # ---------------------------------------------------------------- long hair: stretch the bob below the jaw, keep it off the body
 def world_co(o):
     mw = np.array(o.matrix_world)
