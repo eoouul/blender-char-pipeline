@@ -502,6 +502,52 @@ if jacket is not None and COAT2 > 0:
         meshes.append(o)
     print(f'[style] coat skirt: {NZ}x{len(th)} grid, hem {COAT2}')
 
+# ---------------------------------------------------------------- big fallen collar draped over the shoulders (white, violet underside, gold edge)
+if jacket is not None and OPT.get('collar', '1') == '1':
+    J = deformed(jacket)
+    neck_w = np.array(arm.matrix_world @ arm.pose.bones['Neck'].head)
+    sh = J[(J[:, 2] > neck_w[2] - 0.16) & (np.abs(J[:, 0]) < 0.24)]
+    cyc = neck_w[1]
+    NA_c, NU = 64, 9
+    gap = math.radians(28)
+    thc = np.linspace(-math.pi + gap, math.pi - gap, NA_c)      # 0 = back (+Y), +-pi = front opening
+    r_in, r_out = 0.075, 0.205
+    G2 = np.zeros((NU, NA_c, 3))
+    for iu in range(NU):
+        u = iu / (NU - 1)
+        for ia, a_ in enumerate(thc):
+            front = (1 + math.cos(a_ + math.pi)) / 2           # 1 at the front, 0 at the back
+            r = r_in + (r_out - r_in) * u * (1 - 0.35 * front)  # narrower lapels at the front
+            x, y = r * math.sin(a_), cyc + r * math.cos(a_)
+            d = np.hypot(sh[:, 0] - x, sh[:, 1] - y)
+            near = sh[d < 0.025]
+            z = near[:, 2].max() + 0.012 if len(near) else neck_w[2] - 0.05 - 0.12 * u
+            z -= 0.10 * front * u                              # lapels fall down the chest at the front
+            G2[iu, ia] = (x, y, z)
+    # smooth across angle so the collar edge reads as one clean curve
+    for _ in range(3):
+        G2[:, 1:-1, 2] = (G2[:, :-2, 2] + 2 * G2[:, 1:-1, 2] + G2[:, 2:, 2]) / 4
+    GF2 = grid_faces(NU, NA_c)
+    Gv2 = G2.reshape(-1, 3)
+    f0 = GF2[len(GF2) // 2]
+    n0 = np.cross(Gv2[f0[1]] - Gv2[f0[0]], Gv2[f0[2]] - Gv2[f0[0]])
+    if n0[2] < 0:
+        GF2 = [tuple(reversed(f)) for f in GF2]
+    cw2 = bpy.data.materials.get('CoatWhite') or bk_toon('CoatWhite', '#f6f6fa', '#c5c7da', thr=0.12)
+    cl2 = bpy.data.materials.get('CoatLining') or bk_toon('CoatLining', '#5b5fcf', '#3c3a98')
+    gd2 = bpy.data.materials.get('CoatGold') or bk_toon('CoatGold', '#d6b97f', '#8a6c46', thr=0.2)
+    col = make_obj('Coat_Collar', Gv2, GF2, [cw2, cl2, gd2], subsurf=1)
+    md = col.modifiers.new('Thick', 'SOLIDIFY'); md.thickness = 0.008; md.offset = -1; md.material_offset = 1; md.material_offset_rim = 2
+    col.modifiers.move(col.modifiers.find('Thick'), 0)
+    edge = G2[-1] + np.array([0, 0, 0.002])
+    tv, tf, _, _ = sweep(edge, 0.006, 0.003, lambda p_: np.array([p_[0], p_[1] - cyc, 0.0]) + 1e-6, M=8)
+    trim2 = make_obj('Coat_CollarTrim', tv, tf, [gd2], subsurf=0)
+    for o in (col, trim2):
+        vg = o.vertex_groups.new(name='Chest'); vg.add(list(range(len(o.data.vertices))), 1.0, 'REPLACE')
+        mm = o.modifiers.new('Armature', 'ARMATURE'); mm.object = arm; o.modifiers.move(o.modifiers.find('Armature'), 0)
+        meshes.append(o)
+    print('[style] fallen collar added')
+
 # ---------------------------------------------------------------- accessories: gem brooch + bolo cords at the collar, gold chain at the hip
 if OPT.get('acc', '1') == '1':
     def bone_w(name):
