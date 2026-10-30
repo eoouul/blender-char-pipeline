@@ -417,8 +417,10 @@ if jacket is not None and COAT2 > 0:
     rows = []
     for k in range(NZ):
         f = k / (NZ - 1)
-        z = rz + (COAT2 - rz) * f
-        r = rr * (1 + 0.22 * f ** 1.3)
+        ztop = rz + 0.035                                   # tuck the coat's top edge up under the jacket hem
+        z = ztop + (COAT2 - ztop) * f
+        r = rr * (0.96 + 0.26 * f ** 1.3)
+        r_base = r.copy()
         for j in range(len(th)):
             band = env_pts[np.abs(env_pts[:, 2] - z[j]) < 0.02]
             if len(band):
@@ -426,11 +428,14 @@ if jacket is not None and COAT2 > 0:
                 near = np.abs((ba - th[j] + np.pi) % (2 * np.pi) - np.pi) < 0.2
                 if near.any():
                     r[j] = max(r[j], np.hypot(band[near, 0], band[near, 1] - cy0).max() + 0.035)
+        ease = min(1.0, f / 0.25)                           # envelope push fades in -> no step at the waist seam
+        r = r_base + (r - r_base) * ease
         r = np.convolve(np.pad(r, 3, mode='edge'), np.ones(7) / 7, mode='valid')   # smooth around
         if rows:
             prev_r = np.hypot(rows[-1][:, 0], rows[-1][:, 1] - cy0)
             r = np.maximum(r, prev_r)                  # never narrower than the row above (A-line)
-        r = r + 0.008 * np.sin(th * 9) * f            # soft vertical folds
+        fold = 0.6 * np.sin(th * 7 + 0.4) + 0.4 * np.sin(th * 12 + 1.7)
+        r = r + 0.016 * fold * f ** 1.2               # irregular vertical folds, deeper toward the hem
         rows.append(np.stack([r * np.sin(th), cy0 + r * np.cos(th), z - 0.004], 1))
     G = np.array(rows)
     cw = bk_toon('CoatWhite', '#f6f6fa', '#c5c7da', thr=0.12)
