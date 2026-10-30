@@ -569,6 +569,123 @@ if OPT.get('acc', '1') == '1':
         meshes.append(o)
     print(f'[style] accessories: {[o.name for o in parts]}')
 
+# ---------------------------------------------------------------- back hair as chunky hair cards (instead of stretching the bob)
+CARDS = OPT.get('cards', '1') == '1'
+if CARDS and hair is not None:
+    from bkit import spline as bk_spline
+    head_c = np.array(arm.matrix_world @ arm.pose.bones['Head'].head)
+    H0 = deformed(hair)
+    hb = H0[H0[:, 1] > head_c[1]]                               # back half of the bob
+    root_z = head_c[2] + 0.03
+    bob_r = np.percentile(np.hypot(hb[:, 0] - head_c[0], hb[:, 1] - head_c[1]), 85)
+    tip_z0 = head_c[2] - float(OPT.get('cards_len', 0.58))
+    env_objs = [o for o in meshes if o.name in ('Jacket_Mesh', 'Sweater_Mesh', 'UpperBody_Mesh', 'Coat_Skirt', 'Body_Mesh')]
+    E = []
+    for o in env_objs:
+        d = deformed(o)
+        if np.abs(d).max() > 5:
+            d = np.stack([d[:, 0], d[:, 2], d[:, 1]], 1) * 0.01
+        E.append(d)
+    E = np.vstack(E); E = E[np.abs(E[:, 0]) < 0.155]          # torso only: rest-pose sleeves must not push hair out
+    cx, cy = head_c[0], head_c[1]
+
+    def clearance(z, ang):
+        band = E[np.abs(E[:, 2] - z) < 0.02]
+        if not len(band):
+            return 0.0
+        ba = np.arctan2(band[:, 0] - cx, band[:, 1] - cy)
+        near = np.abs((ba - ang + np.pi) % (2 * np.pi) - np.pi) < 0.22
+        return np.hypot(band[near, 0] - cx, band[near, 1] - cy).max() if near.any() else 0.0
+
+    rng2 = np.random.default_rng(int(OPT.get('seed', 5)) + 11)
+    cards = []
+    LAYERS = [dict(n=11, span=92, w=0.0, th=0.010, off=0.014, len=1.0, dark=1.0),
+              dict(n=9, span=80, w=0.0, th=0.009, off=0.002, len=0.9, dark=0.78)]
+    bob_bottom = hb[:, 2].min() if len(hb) else head_c[2] - 0.08
+    for li, Ly in enumerate(LAYERS):
+        for k in range(Ly['n']):
+            a_deg = np.interp(k, [0, Ly['n'] - 1], [-Ly['span'], Ly['span']]) + rng2.uniform(-4, 4)
+            ang = math.radians(a_deg)                               # 0 = straight back (+Y)
+            side = abs(a_deg) / 120
+            tip_z = tip_z0 + (1 - Ly['len']) * 0.25 + 0.08 * side ** 2 + rng2.uniform(-0.045, 0.045)
+            zs = np.linspace(root_z, tip_z, 9)
+            pts = []
+            r_run = 0.0                                     # hair never swings back inward once it clears the back
+            for j, z in enumerate(zs):
+                f = j / (len(zs) - 1)
+                # roots stay inside the bob shell and emerge below its edge
+                inside = np.clip((z - bob_bottom) / max(root_z - bob_bottom, 1e-3), 0, 1)
+                r_head = bob_r * (0.82 + 0.10 * (1 - inside))
+                r = max(r_head, clearance(z, ang) + Ly['off'] + 0.008)
+                if z < bob_bottom:
+                    r_run = max(r_run, r); r = r_run
+                r += 0.004 * math.sin(f * math.pi * 1.1 + k) * f        # very slight wave (straight hair)
+                pts.append((cx + r * math.sin(ang), cy + r * math.cos(ang), z))
+            path = bk_spline(pts, 30)
+            for j in range(1, len(path)):                             # keep monotonic outward clearance after smoothing
+                rr = math.hypot(path[j, 0] - cx, path[j, 1] - cy)
+                need = clearance(path[j, 2], ang) + Ly['off'] + 0.006
+                if rr < need:
+                    path[j, 0] = cx + (path[j, 0] - cx) * need / rr; path[j, 1] = cy + (path[j, 1] - cy) * need / rr
+            n = len(path); t = np.linspace(0, 1, n)
+            step = math.radians(2 * Ly['span'] / (Ly['n'] - 1))
+            rr_ = np.hypot(path[:, 0] - cx, path[:, 1] - cy)
+            w = 0.5 * rr_ * step * 1.08 * (0.85 + 0.15 * np.minimum(1, t / 0.2))
+            w = w * np.clip((1 - t) / 0.15, 0, 1) ** 0.9 + 0.0008            # short V tip in the last 15%
+            thk = Ly['th'] * np.clip((1 - t) / 0.2, 0.25, 1)
+            M = 12
+            def prof(_s):
+                # shallow curved panel: outer arc on top, inner arc below, closed into a thin shell
+                u = np.concatenate([np.linspace(-1, 1, M // 2), np.linspace(1, -1, M // 2)])
+                bow = 0.9 * (1 - u ** 2)
+                v = np.concatenate([np.full(M // 2, 1.0), np.full(M // 2, -1.0)]) + bow
+                return u, v
+            V, F, FM, rings = sweep(path, w, thk, lambda p_, c_=(cx, cy): np.array([p_[0] - c_[0], p_[1] - c_[1], 0.0]) + 1e-6, profile=prof)
+            cards.append((V, F, li, n, M))
+    # material: silver toon + strand lines along the card + darker clump edges
+    def card_mat(name, dark):
+        mm = bk_toon(name, '#eef1f8', '#b4bad2', thr=0.12)
+        nt_ = mm.node_tree; em = next(x for x in nt_.nodes if x.type == 'EMISSION')
+        src = em.inputs['Color'].links[0].from_socket; Lk = nt_.links.new
+        uv = nt_.nodes.new('ShaderNodeUVMap')
+        sep = nt_.nodes.new('ShaderNodeSeparateXYZ'); Lk(uv.outputs['UV'], sep.inputs[0])
+        wv = nt_.nodes.new('ShaderNodeTexWave'); wv.wave_type = 'BANDS'; wv.bands_direction = 'X'
+        wv.inputs['Scale'].default_value = 3.5; wv.inputs['Distortion'].default_value = 1.5; wv.inputs['Detail'].default_value = 2.0
+        Lk(uv.outputs['UV'], wv.inputs['Vector'])
+        lines = nt_.nodes.new('ShaderNodeMapRange'); lines.inputs['To Min'].default_value = 0.93; lines.inputs['To Max'].default_value = 1.0
+        Lk(wv.outputs['Fac'], lines.inputs['Value'])
+        edge = nt_.nodes.new('ShaderNodeMath'); edge.operation = 'PINGPONG'; edge.inputs[1].default_value = 0.5
+        Lk(sep.outputs['X'], edge.inputs[0])
+        edge2 = nt_.nodes.new('ShaderNodeMapRange'); edge2.interpolation_type = 'SMOOTHSTEP'
+        edge2.inputs['From Min'].default_value, edge2.inputs['From Max'].default_value = 0.0, 0.18
+        edge2.inputs['To Min'].default_value = 0.72
+        Lk(edge.outputs[0], edge2.inputs['Value'])
+        m1 = nt_.nodes.new('ShaderNodeMath'); m1.operation = 'MULTIPLY'; Lk(lines.outputs['Result'], m1.inputs[0]); Lk(edge2.outputs['Result'], m1.inputs[1])
+        m2 = nt_.nodes.new('ShaderNodeMath'); m2.operation = 'MULTIPLY'; m2.inputs[1].default_value = dark; Lk(m1.outputs[0], m2.inputs[0])
+        mul = nt_.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 1.0
+        Lk(src, mul.inputs[6]); Lk(m2.outputs[0], mul.inputs[7]); Lk(mul.outputs[2], em.inputs['Color'])
+        return mm
+    mats_ = [card_mat('HairCard_Outer', 1.0), card_mat('HairCard_Inner', 0.80)]
+    allV, allF, allM, uvs = [], [], [], []
+    off = 0
+    for V, F, li, n, M in cards:
+        allV.append(V); allF += [tuple(i + off for i in f) for f in F]; allM += [li] * len(F)
+        ii = np.arange(len(V)); uvs.append(np.stack([(ii % M) / M, 1 - (ii // M) / (n - 1)], 1))
+        off += len(V)
+    Vc = np.vstack(allV); UVc = np.vstack(uvs)
+    ob = make_obj('Hair_Cards', Vc, allF, mats_, allM, subsurf=1)
+    uvl = ob.data.uv_layers.new(name='UVMap')
+    lv = np.empty(len(ob.data.loops), np.int64); ob.data.loops.foreach_get('vertex_index', lv)
+    uvl.data.foreach_set('uv', UVc[lv].astype(np.float32).ravel())
+    vgH = ob.vertex_groups.new(name='Head'); vgC = ob.vertex_groups.new(name='Chest')
+    for i, p_ in enumerate(Vc):
+        wh = float(np.clip((p_[2] - (head_c[2] - 0.10)) / 0.10, 0, 1))
+        if wh > 0: vgH.add([i], wh, 'REPLACE')
+        if wh < 1: vgC.add([i], 1 - wh, 'REPLACE')
+    mm = ob.modifiers.new('Armature', 'ARMATURE'); mm.object = arm; ob.modifiers.move(ob.modifiers.find('Armature'), 0)
+    meshes.append(ob)
+    print(f'[style] hair cards: {len(cards)} clumps, {len(Vc)} verts')
+
 # ---------------------------------------------------------------- inner hair layer: a darker, slightly shrunk copy
 # fills the gaps between strands (real anime hair models layer an inner volume under the outer clumps)
 if hair is not None and OPT.get('inner', '0') == '1':   # off: tried 10-30, darkened the whole hair (z-fight), gaps stayed
